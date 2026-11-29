@@ -19,10 +19,6 @@ var BOOK_TITLES = {
   "13": "Intelligence Analysis for Tomorrow",
   "14": "The Art of War",
   "15": "On War",
-  "16": "Kim",
-  "17": "The Riddle of the Sands",
-  "18": "The Secret Agent",
-  "19": "Ashenden",
   "20": "קהילת המודיעין הישראלית – לאן? ניתוח, מגמות והמלצות",
   "21": "המחקר המודיעיני – בירור המציאות בעידן של תמורות ושינויים",
   "22": "המודיעין ושבעה באוקטובר",
@@ -37,6 +33,5 @@ var BOOK_TITLES = {
   "31": "National Cyber Security Framework Manual",
   "32": "American Cryptology during the Cold War, 1945–1989 (Book I)",
   "33": "CORONA: America's First Satellite Program",
-  "34": "The CIA and the U-2 Program, 1954–1974",
-  "35": "Little Brother"
+  "34": "The CIA and the U-2 Program, 1954–1974"
 };

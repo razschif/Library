@@ -192,60 +192,6 @@
     "cover": "covers/On%20War%20-%20Carl%20von%20Clausewitz.jpg"
   },
   {
-    "id": 16,
-    "title": "Kim",
-    "author": "Rudyard Kipling",
-    "subject": "ספרות יפה: ריגול ומלחמה",
-    "years": [
-      1
-    ],
-    "description": "נער יתום בהודו הבריטית מגויס לשירות הביון במאבק מול רוסיה על מרכז אסיה (\"המשחק הגדול\"). רומן הרפתקאות שמתאר גם שיטות איסוף ומעקב.",
-    "link": "Books/Kim%20-%20Rudyard%20Kipling.epub",
-    "cover": "covers/Kim.jpg"
-  },
-  {
-    "id": 17,
-    "title": "The Riddle of the Sands",
-    "author": "Erskine Childers",
-    "subject": "ספרות יפה: ריגול ומלחמה",
-    "years": [
-      1,
-      2,
-      3
-    ],
-    "description": "שני צעירים בריטים שמפליגים ביאכטה לאורך חופי גרמניה מגלים הכנות לפלישה לאנגליה. מרומני הריגול המודרניים הראשונים, והוא עורר דיון ציבורי על מוכנות הצי הבריטי.",
-    "link": "Books/The%20Riddle%20of%20the%20Sands%20-%20Erskine%20Childers.epub",
-    "cover": "covers/The%20Riddle%20of%20the%20Sands%20-%20Erskine%20Childers.jpg"
-  },
-  {
-    "id": 18,
-    "title": "The Secret Agent",
-    "author": "Joseph Conrad",
-    "subject": "ספרות יפה: ריגול ומלחמה",
-    "years": [
-      1,
-      2,
-      3
-    ],
-    "description": "סיפורו של סוכן כפול בלונדון בסוף המאה ה-19, ששגרירות זרה שולחת אותו לבצע פיגוע. רומן אפל על טרור, מודיעין ומניפולציה פוליטית.",
-    "link": "Books/The%20Secret%20Agent%20-%20Joseph%20Conrad.epub",
-    "cover": "covers/The%20Secret%20Agent.jpg"
-  },
-  {
-    "id": 19,
-    "title": "Ashenden",
-    "author": "W. Somerset Maugham",
-    "subject": "ספרות יפה: ריגול ומלחמה",
-    "years": [
-      1,
-      2,
-      3
-    ],
-    "description": "סיפורים על סופר בריטי שפועל כסוכן ביון בשווייץ ובאירופה במלחמת העולם הראשונה, על פי ניסיונו של מוֹם עצמו. מציגים את הצד השגרתי והמורכב מוסרית של עבודת הביון.",
-    "link": "https://standardebooks.org/ebooks/w-somerset-maugham/ashenden",
-    "cover": "covers/Ashenden.jpg"
-  },
-  {
     "id": 20,
     "title": "קהילת המודיעין הישראלית – לאן? ניתוח, מגמות והמלצות",
     "author": "שמואל אבן, עמוס גרנית",
@@ -315,7 +261,7 @@
     "id": 25,
     "title": "נילי",
     "author": "יעקב יערי-פולסקין",
-    "subject": "ספרות יפה: ריגול ומלחמה",
+    "subject": "היסטוריה צבאית ומבצעים",
     "years": [
       1,
       2,
@@ -438,19 +384,5 @@
     "description": "ההיסטוריה הרשמית של ה-CIA על פיתוח מטוס הביון U-2 והפעלתו מעל ברית המועצות ובמקומות אחרים. כוללת את הפלת המטוס של פאוורס ב-1960 ואת משבר הטילים בקובה.",
     "link": "Books/The%20CIA%20and%20the%20U-2%20Program%201954-1974.pdf",
     "cover": "covers/The%20CIA%20and%20the%20U-2%20Program%201954-1974.jpg"
-  },
-  {
-    "id": 35,
-    "title": "Little Brother",
-    "author": "Cory Doctorow",
-    "subject": "ספרות יפה: ריגול ומלחמה",
-    "years": [
-      1,
-      2,
-      3
-    ],
-    "description": "נער מסן פרנסיסקו נעצר בטעות אחרי פיגוע ויוצא נגד מערך מעקב ממשלתי בעזרת כלי האקינג והצפנה. רומן שמסביר בצורה נגישה מושגים של אבטחת מידע ופרטיות.",
-    "link": "Books/Little%20Brother%20-%20Cory%20Doctorow.pdf",
-    "cover": "covers/Little%20Brother.jpg"
   }
 ]
