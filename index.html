@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2026-11-11">
 </head>
 <body>
 
@@ -352,7 +352,9 @@
   </dialog>
 
   <!-- api.js must load first: script.js uses its functions -->
-  <script src="api.js"></script>
-  <script src="script.js"></script>
+  <script src="api.js?v=2026-11-11"></script>
+  <script src="script.js?v=2026-11-11"></script>
+  <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
+       so browsers load the new files instead of old saved copies. -->
 </body>
 </html>
