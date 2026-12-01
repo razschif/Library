@@ -185,6 +185,7 @@ function createBookCard(book) {
   find(".book-description").textContent = book.description;
   fillYears(find(".book-years"), book.years);
   fillLink(find(".book-link"), book.link);
+  fillLink(find(".book-link-en"), book.link_en);
   fillCover(find(".book-cover"), book, card);
   fillCount(find(".book-count"), bookCounts[book.id] || 0);
   fillRating(find(".book-rating"), book.id);

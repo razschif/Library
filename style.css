@@ -254,9 +254,16 @@ select {
 /* flex: 1 pushes the footer (button) to the bottom, so buttons line up */
 .book-description { margin: 0 0 12px; flex: 1; }
 
-.book-link {
-  align-self: flex-start;
+.book-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin-bottom: 14px;
+}
+
+.book-links:not(:has(a:not([hidden]))) { display: none; }
+
+.book-link {
   color: var(--teal);
   font-weight: 600;
 }

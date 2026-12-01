@@ -51,6 +51,7 @@ COLUMNS = {
     "approved":    {"headers": ["האם אושר?", "אושר"], "required": False},
     "link":        {"headers": ["עותק דיגיטלי/מיקום הספר", "קישור", "עותק דיגיטלי"], "required": False},
     "cover":       {"headers": ["כריכה", "תמונת כריכה"], "required": False},
+    "link_en":     {"headers": ["עותק באנגלית", "קישור באנגלית"], "required": False},
 }
 
 # Values in the "approved" column that mean "yes".
@@ -192,6 +193,19 @@ def resolve_link(book, link_cell, row_number):
     return ""
 
 
+def resolve_english_link(link_cell, title, row_number):
+    """Optional English copy: a file name in the Books folder, or a web link."""
+    if not link_cell:
+        return ""
+    if (HERE / BOOKS_FOLDER / link_cell).is_file():
+        return file_url(BOOKS_FOLDER, link_cell)
+    if link_cell.lower().startswith(("http://", "https://")):
+        return link_cell
+    print(f"Note (row {row_number}): the English link for '{title}' is not usable "
+          f"(no such file in {BOOKS_FOLDER}/, and not a web link).")
+    return ""
+
+
 def resolve_cover(book, cover_cell):
     """Pick a cover picture from the covers folder, or "" if there is none."""
     if cover_cell and (HERE / COVERS_FOLDER / cover_cell).is_file():
@@ -275,6 +289,9 @@ def row_to_book(row, columns, row_number):
     }
     book["link"] = resolve_link(book, get("link"), row_number)
     book["cover"] = resolve_cover(book, get("cover"))
+    link_en = resolve_english_link(get("link_en"), title, row_number)
+    if link_en:
+        book["link_en"] = link_en
     return book
 
 

@@ -161,6 +161,10 @@ Good to know:
   Excel column "עותק דיגיטלי/מיקום הספר". Web links (`https://…`) in that
   column also work. Links to `file:///C:/Users/...` are ignored, because they
   only work on one person's computer.
+- **Adding an English copy:** in the Excel column `עותק באנגלית`, write the
+  file name of a file in `Books/` (e.g. `Fundamental Surprises - Zvi Lanir.pdf`)
+  or a web link. The card then shows a second link, "English version".
+  Name the file in English, so it isn't mistaken for the main copy.
 - **Adding a cover:** put a picture (jpg / png / webp) in `covers/`, named with
   words from the title (e.g. `המחקר המודיעיני.jpeg`), then run `convert.py`.
   Or add an Excel column named `כריכה` with the picture's file name.

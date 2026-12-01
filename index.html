@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-11-11">
+  <link rel="stylesheet" href="style.css?v=2026-12-01">
 </head>
 <body>
 
@@ -86,7 +86,10 @@
         <p class="book-author" dir="auto"></p>
         <ul class="book-years" aria-label="שנים רלוונטיות"></ul>
         <p class="book-description" dir="auto"></p>
-        <a class="book-link" target="_blank" rel="noopener" hidden>לעיון בספר</a>
+        <div class="book-links">
+          <a class="book-link" target="_blank" rel="noopener" hidden>לעיון בספר</a>
+          <a class="book-link book-link-en" target="_blank" rel="noopener" lang="en" dir="ltr" hidden>English version</a>
+        </div>
         <div class="book-rating-row">
           <p class="book-rating"></p>
           <button type="button" class="btn btn-secondary btn-small reviews-btn">דירוג וביקורות</button>
@@ -352,8 +355,8 @@
   </dialog>
 
   <!-- api.js must load first: script.js uses its functions -->
-  <script src="api.js?v=2026-11-11"></script>
-  <script src="script.js?v=2026-11-11"></script>
+  <script src="api.js?v=2026-12-01"></script>
+  <script src="script.js?v=2026-12-01"></script>
   <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
        so browsers load the new files instead of old saved copies. -->
 </body>
