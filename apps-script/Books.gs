@@ -33,5 +33,6 @@ var BOOK_TITLES = {
   "31": "National Cyber Security Framework Manual",
   "32": "American Cryptology during the Cold War, 1945–1989 (Book I)",
   "33": "CORONA: America's First Satellite Program",
-  "34": "The CIA and the U-2 Program, 1954–1974"
+  "34": "The CIA and the U-2 Program, 1954–1974",
+  "35": "הפתעה בסיסית: מודיעין במשבר"
 };
