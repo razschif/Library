@@ -9,6 +9,7 @@
 | `script.js` | Filters, sorting, cards, pop-ups, form checks |
 | `api.js` | **The only file that talks to the server.** Paste the server URL here |
 | `books.json` | The book list. Created by `convert.py` – don't edit by hand |
+| `book-ids.json` | Every book id ever given out, including removed books. Kept up to date by `convert.py` – don't edit or delete it |
 | `Books/` | Digital copies of the books (PDF / EPUB) |
 | `covers/` | Optional cover pictures |
 | `convert.py` | Turns `books.xlsx` into `books.json` and `apps-script/Books.gs` |
@@ -155,6 +156,9 @@ Good to know:
 - **Book ids never move.** A book keeps its id as long as its title stays the
   same, so saved choices stay correct. If you **rename** a book, it gets a new
   id, and old choices for it show in "הבחירות שלי" as "ספר שהוסר מהרשימה".
+  Ids of removed books are never reused: `book-ids.json` remembers every id,
+  so a new book always gets a number no book has had before. If a removed
+  book is added back with the same title, it gets its old id back.
 - **Adding a digital copy** (for example Nitzan's files): put the file in `Books/`,
   named with words from the title (e.g. `צבא וביטחון.pdf`), then run
   `convert.py`. If the name doesn't match, write the exact file name in the

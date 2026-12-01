@@ -33,6 +33,7 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 EXCEL_FILE = HERE / "books.xlsx"
 JSON_FILE = HERE / "books.json"
+ID_REGISTRY_FILE = HERE / "book-ids.json"  # every id ever used (see load_id_registry)
 SERVER_BOOKS_FILE = HERE / "apps-script" / "Books.gs"
 BOOKS_FOLDER = "Books"     # folder with the digital copies (PDF / EPUB)
 COVERS_FOLDER = "covers"   # folder with optional cover pictures
@@ -223,31 +224,53 @@ def title_key(title):
     return " ".join(sorted(words_of(title)))
 
 
-def load_previous_ids():
-    """Read the old books.json (if any) and return {title_key: id}."""
-    if not JSON_FILE.exists():
+def load_id_registry():
+    """
+    Read book-ids.json: every id ever given out, with its title -> {id: title}.
+    Removed books stay in it, so their ids are never given to another book
+    (choices saved on the server for a removed book must not move to a new one).
+    If the file doesn't exist yet, start from the ids in the old books.json.
+    """
+    source = ID_REGISTRY_FILE if ID_REGISTRY_FILE.exists() else JSON_FILE
+    if not source.exists():
         return {}
     try:
-        old_books = json.loads(JSON_FILE.read_text(encoding="utf-8"))
-        return {title_key(b["title"]): int(b["id"]) for b in old_books}
-    except (ValueError, KeyError, TypeError):
-        print("Warning: the old books.json could not be read, so ids start from 1.")
-        return {}
+        data = json.loads(source.read_text(encoding="utf-8"))
+        if source == ID_REGISTRY_FILE:
+            return {int(book_id): title for book_id, title in data["ids"].items()}
+        return {int(b["id"]): b["title"] for b in data}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        sys.exit(f"ERROR: {source.name} could not be read. Fix or restore it "
+                 f"(for example with git) before running convert.py, "
+                 f"so that book ids don't change.")
+
+
+def write_id_registry(registry):
+    content = {
+        "_note": "CREATED AUTOMATICALLY by convert.py. Every book id ever given out. "
+                 "Never delete entries: a removed book's id must not go to another book.",
+        "ids": {str(book_id): registry[book_id] for book_id in sorted(registry)},
+    }
+    ID_REGISTRY_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8")
 
 
 def assign_ids(books):
     """Give every book an id. Known titles keep their old id; new titles get new ids."""
-    previous = load_previous_ids()
-    next_id = max(previous.values(), default=0) + 1
+    registry = load_id_registry()
+    known = {title_key(title): book_id for book_id, title in registry.items()}
+    next_id = max(registry, default=0) + 1
     used = set()
     for book in books:
-        old_id = previous.get(title_key(book["title"]))
+        old_id = known.get(title_key(book["title"]))
         if old_id is not None and old_id not in used:
             book["id"] = old_id
         else:
             book["id"] = next_id
             next_id += 1
         used.add(book["id"])
+        registry[book["id"]] = book["title"]
+    write_id_registry(registry)
 
 
 # ---------------------------------------------------------------------------
