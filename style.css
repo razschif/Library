@@ -606,6 +606,124 @@ select {
 
 .hint.small { font-size: 0.85rem; margin-top: 12px; }
 
+/* A small count on a tab, e.g. how many requests are waiting */
+.tab-badge {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-inline-start: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ===== Loan requests (request.html, and the "בקשות" tab) ===== */
+
+.header-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+a.btn { display: inline-block; text-decoration: none; text-align: center; }
+
+.request-page {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+  padding-block: 24px 48px;
+}
+
+.panel {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  border-top: 4px solid var(--teal);
+  padding: 20px 22px 22px;
+}
+
+.panel-title { margin: 0 0 14px; color: var(--teal); font-weight: 800; font-size: 1.3rem; }
+.panel-title:focus { outline: none; }
+
+.request-books { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.request-books legend { padding: 0; margin-bottom: 6px; }
+.request-books .field-error { display: block; }
+
+.request-book-list { list-style: none; margin: 0 0 8px; padding: 0; counter-reset: book; }
+
+/* Each requested book: a number, the title, the author and "remove" in one row */
+.request-book {
+  display: grid;
+  grid-template-columns: auto minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: 0 10px;
+  counter-increment: book;
+}
+.request-book::before {
+  content: counter(book);
+  align-self: center;
+  margin-top: 8px;
+  color: var(--gold);
+  font-family: var(--font-title);
+  font-size: 1.2rem;
+}
+.request-book .field { margin-bottom: 10px; }
+.request-book .request-book-remove { margin-bottom: 14px; }
+.request-book .request-book-remove[hidden] { display: block !important; visibility: hidden; }
+
+.request-success-list { list-style: none; margin: 0 0 12px; padding: 0; font-weight: 600; }
+.request-success-list li { padding: 2px 0; }
+
+/* Status labels */
+.status-chip {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tone-pending { background: #FFF4DF; color: #8A5A12; }
+.tone-ready { background: #E2F2E8; color: var(--success); }
+.tone-out { background: var(--teal-light); color: var(--teal); }
+.tone-closed { background: #EEF0F0; color: var(--muted); }
+.tone-declined { background: #FBEAEA; color: var(--error); }
+
+.myreq-list,
+.requests-list { list-style: none; margin: 0 0 14px; padding: 0; }
+.requests-list { max-height: 55vh; overflow-y: auto; }
+
+.myreq-item,
+.request-item { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.myreq-item:last-child,
+.request-item:last-child { border-bottom: 0; }
+
+.myreq-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.myreq-item .btn { margin-top: 8px; }
+
+.request-reply {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--cream);
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+
+.request-answer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.request-answer input {
+  flex: 1 1 200px;
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.request-answer select { padding-block: 5px; font-size: 0.95rem; }
+
+@media (max-width: 860px) {
+  .request-page { grid-template-columns: 1fr; }
+}
+
 /* ===== Phones ===== */
 
 @media (max-width: 600px) {
@@ -615,4 +733,12 @@ select {
   .controls { flex-direction: column; align-items: stretch; padding: 14px 16px; }
   .dialog { padding: 20px 16px; }
   .dialog-buttons .btn { flex: 1; }
+  .header-actions .btn { flex: 1; }
+  .panel { padding: 16px; }
+  /* Requested books: title and author one under the other */
+  .request-book { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .request-book::before { grid-column: 1; grid-row: 1; }
+  .request-book .field:first-of-type { grid-column: 2; grid-row: 1; }
+  .request-book .field:nth-of-type(2) { grid-column: 2; grid-row: 2; }
+  .request-book .request-book-remove { grid-column: 3; grid-row: 1; }
 }

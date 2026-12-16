@@ -6,7 +6,9 @@
 |---|---|
 | `index.html` | The page: header, filters, book cards, the two pop-ups |
 | `style.css` | Colors, fonts and layout (colors are at the top, under `:root`) |
-| `script.js` | Filters, sorting, cards, pop-ups, form checks |
+| `script.js` | Filters, sorting, cards, pop-ups and the admin control panel |
+| `request.html` + `request.js` | The "בקשת השאלה" page: asking to borrow any book, typed in freely |
+| `common.js` | Small helpers both pages use: checking names and personal numbers, dates, request statuses |
 | `api.js` | **The only file that talks to the server.** Paste the server URL here |
 | `books.json` | The book list. Created by `convert.py` – don't edit by hand |
 | `book-ids.json` | Every book id ever given out, including removed books. Kept up to date by `convert.py` – don't edit or delete it |
@@ -165,6 +167,34 @@ Everyone sees on each card whether the book is **זמין להשאלה** or **מ
 כרגע**, with the date it's due back, but never who has it. In "הבחירות שלי",
 people also see the books lent to them and when to return them.
 
+**Loan requests (any book, typed in).** The page **בקשת השאלה**
+(`request.html`, linked from the button at the top of the site) lets anyone
+ask to borrow books by typing the title (and optionally the author). The book
+doesn't have to be on the site's list. Up to 5 books go in one request, with
+an optional note. The page asks for the same name, personal number, מחזור and
+מחלקה as the rest of the site. On the same page, under **הבקשות שלי**, people
+see each request's status and the library's reply, and can cancel a request
+that is still waiting.
+
+Admins handle requests in the control panel tab **בקשות**. The number on the
+tab is how many are waiting. For each requested book, choose a status, write
+an optional reply the person will see, and click **שמירה**. The statuses:
+
+| Status | What the person sees |
+|---|---|
+| ממתינה | ממתינה לטיפול (new requests start here) |
+| אושרה | אושרה – אפשר לאסוף מהספרייה |
+| הושאלה | הושאלה לך |
+| הוחזרה | הוחזרה |
+| נדחתה | נדחתה |
+| בוטלה | בוטלה (the person cancelled it) |
+
+Requests are saved in the sheet tab **בקשות השאלה**, one row per book, and
+can also be handled there by typing one of the statuses above and a reply.
+These requests are separate from the lending in **השאלות**, which works only
+for books on the site's list. When those books are added to the list, they
+can be lent the usual way.
+
 **Managing it in Google Sheets.** Everything is also in the sheet, and the
 sheet can be edited directly:
 - **השאלות:** one row per loan. To mark a book as returned, type a date (or
@@ -181,7 +211,8 @@ sheet can be edited directly:
 The tabs are created automatically the first time they're needed. To see them
 right away, run `setUpAdminTabs` again (see "To add admins" above).
 
-**After this update:** paste the new `Code.gs` into Apps Script and publish a
+**After this update:** upload the new and changed site files (including the
+new `request.html`, `request.js` and `common.js`), then paste the new `Code.gs` into Apps Script and publish a
 new version (see "Changing the server code later").
 
 ---
@@ -234,8 +265,11 @@ The site is plain static files – any web host works.
 **Upload these:**
 ```
 index.html
+request.html
 style.css
 script.js
+request.js
+common.js
 api.js          (with API_URL filled in)
 books.json
 Books/          (the digital copies – about 160 MB; one PDF is 83 MB)

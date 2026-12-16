@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>בקשת השאלה – ספריית המודיעין</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
+
+  <link rel="stylesheet" href="style.css?v=2026-12-17">
+</head>
+<body>
+
+  <!-- ===== Page header ===== -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1>בקשת השאלה</h1>
+        <span class="accent-rule" aria-hidden="true"></span>
+        <p class="intro">אפשר לבקש כל ספר, גם ספר שלא מופיע ברשימה באתר. כותבים את שם הספר, והספרייה תבדוק ותעדכן כאן מה מצב הבקשה.</p>
+      </div>
+      <a href="index.html" class="btn btn-secondary">חזרה לספרייה</a>
+    </div>
+  </header>
+
+  <!-- Shown only while api.js has no server URL -->
+  <p id="demo-banner" class="demo-banner" hidden>
+    מצב הדגמה: עדיין לא חובר שרת, ולכן הבקשות נשמרות רק עד רענון הדף.
+  </p>
+
+  <main class="container request-page">
+
+    <!-- ===== A new request ===== -->
+    <section class="panel" aria-labelledby="new-request-heading">
+      <h2 id="new-request-heading" class="panel-title" tabindex="-1">בקשה חדשה</h2>
+
+      <!-- Step 1: the form -->
+      <form id="request-form" novalidate>
+        <fieldset class="request-books">
+          <legend class="control-label">הספרים שברצונך לשאול</legend>
+          <ol id="request-book-list" class="request-book-list"></ol>
+          <button type="button" class="btn btn-secondary btn-small" id="request-add-book">+ ספר נוסף</button>
+          <span class="field-error" id="request-books-error" aria-live="polite"></span>
+        </fieldset>
+
+        <label class="field">
+          <span>הערה לספרייה (לא חובה)</span>
+          <textarea id="request-note" rows="2" maxlength="500" dir="auto"
+                    placeholder="למשל: עד מתי צריך את הספר, או מהדורה מסוימת"></textarea>
+        </label>
+
+        <div class="field-pair">
+          <label class="field">
+            <span>שם מלא</span>
+            <input type="text" id="request-name" maxlength="60" autocomplete="off" required>
+            <span class="field-error" id="request-name-error" aria-live="polite"></span>
+          </label>
+          <label class="field">
+            <span>מספר אישי</span>
+            <input type="text" id="request-id" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="7 ספרות" required>
+            <span class="field-error" id="request-id-error" aria-live="polite"></span>
+          </label>
+        </div>
+
+        <div class="field-pair">
+          <label class="field">
+            <span>מחזור</span>
+            <select id="request-cohort" required>
+              <option value="">בחירת מחזור</option>
+              <option value="כ">כ</option>
+              <option value='כ"א'>כ"א</option>
+              <option value='כ"ב'>כ"ב</option>
+              <option value="סגל">סגל</option>
+            </select>
+            <span class="field-error" id="request-cohort-error" aria-live="polite"></span>
+          </label>
+          <!-- סגל has no מחלקות, so this is hidden for סגל -->
+          <label class="field" id="request-department-field" hidden>
+            <span>מחלקה</span>
+            <select id="request-department">
+              <option value="">בחירת מחלקה</option>
+              <option value="1">מחלקה 1</option>
+              <option value="2">מחלקה 2</option>
+              <option value="3">מחלקה 3</option>
+            </select>
+            <span class="field-error" id="request-department-error" aria-live="polite"></span>
+          </label>
+        </div>
+
+        <p class="hint">הבקשה מגיעה רק לצוות הספרייה. יש להזין את השם והמספר האישי כמו בשאר האתר.</p>
+        <p class="form-error" id="request-error" role="alert" hidden></p>
+
+        <div class="dialog-buttons">
+          <button type="submit" class="btn btn-primary" id="request-submit">שליחת הבקשה</button>
+        </div>
+      </form>
+
+      <!-- Step 2: sent -->
+      <div id="request-success" class="success" hidden>
+        <p class="success-icon" aria-hidden="true">✓</p>
+        <h3 class="dialog-title">הבקשה נשלחה!</h3>
+        <ul id="request-success-list" class="request-success-list"></ul>
+        <p class="hint">הספרייה תעדכן את הסטטוס. אפשר לבדוק אותו ב"הבקשות שלי".</p>
+        <div class="dialog-buttons">
+          <button type="button" class="btn btn-primary" id="request-again">בקשה נוספת</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== My requests ===== -->
+    <section class="panel" aria-labelledby="my-requests-heading">
+      <h2 id="my-requests-heading" class="panel-title" tabindex="-1">הבקשות שלי</h2>
+
+      <!-- Step 1: identify -->
+      <form id="myreq-form" novalidate>
+        <p class="hint">כדי לראות את הבקשות שלך ומה מצבן, יש להזין את השם והמספר האישי.</p>
+        <label class="field">
+          <span>שם מלא</span>
+          <input type="text" id="myreq-name" maxlength="60" autocomplete="off" required>
+          <span class="field-error" id="myreq-name-error" aria-live="polite"></span>
+        </label>
+        <label class="field">
+          <span>מספר אישי</span>
+          <input type="text" id="myreq-id" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="7 ספרות" required>
+          <span class="field-error" id="myreq-id-error" aria-live="polite"></span>
+        </label>
+        <div class="dialog-buttons">
+          <button type="submit" class="btn btn-primary" id="myreq-submit">הצגה</button>
+        </div>
+      </form>
+
+      <!-- Step 2: the list -->
+      <div id="myreq-results" hidden>
+        <ul id="myreq-list" class="myreq-list"></ul>
+        <p id="myreq-empty" class="hint" hidden>עדיין לא שלחת בקשות.</p>
+        <div class="dialog-buttons">
+          <button type="button" class="btn btn-secondary btn-small" id="myreq-refresh">רענון</button>
+          <button type="button" class="btn btn-secondary btn-small" id="myreq-done">סיום</button>
+        </div>
+      </div>
+
+      <p class="form-error" id="myreq-error" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <!-- ===== Blueprint for one requested book. request.js copies it. ===== -->
+  <template id="request-book-template">
+    <li class="request-book">
+      <label class="field">
+        <span>שם הספר</span>
+        <input type="text" class="request-book-title" maxlength="200" dir="auto" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>מחבר (לא חובה)</span>
+        <input type="text" class="request-book-author" maxlength="120" dir="auto" autocomplete="off">
+      </label>
+      <button type="button" class="btn btn-danger btn-small request-book-remove">הסרה</button>
+    </li>
+  </template>
+
+  <!-- api.js and common.js must load first: request.js uses their functions -->
+  <script src="api.js?v=2026-12-17"></script>
+  <script src="common.js?v=2026-12-17"></script>
+  <script src="request.js?v=2026-12-17"></script>
+  <!-- When you change style.css, api.js, common.js or request.js, change the ?v= date above too. -->
+</body>
+</html>

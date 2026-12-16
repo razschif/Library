@@ -2,11 +2,14 @@
  * script.js - everything the page does: loading the books, filters, sorting,
  * the book cards and the pop-ups.
  *
+ * Small helpers shared with request.html (validation, dates, the $ shortcut)
+ * are in common.js, which loads before this file.
+ *
  * Talking to the server happens ONLY through api.js:
  *   submitChoice, removeChoice, getMyChoices, getBookCounts,
  *   submitReview, getReviews, getSettings, getCatalog, adminGetData,
  *   adminSaveSettings, adminAddBook, adminRemoveBook, adminLend, adminReturn,
- *   adminSetCopies, isDemoMode
+ *   adminSetCopies, adminSetRequestStatus, isDemoMode
  *
  * The books come from books.json, plus the books admins added in the control
  * panel (from getCatalog). Those have `added: true` and ids from 1001.
@@ -42,8 +45,6 @@ let showCovers = false; // admins turn covers on or off in the control panel
 let bookAvailability = {};      // {bookId: {copies, onLoan, nextDue}} - physical copies, no names
 let availabilityLoaded = false; // false until it arrives from the server
 
-// Shortcut for finding elements by id.
-const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------------------
 // Start
@@ -325,18 +326,6 @@ function fillAvailability(element, bookId) {
   }
 }
 
-/** "2026-12-31" -> "31.12.2026". Other text (typed by hand in the sheet) stays as it is. */
-function formatDay(text) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
-  return match ? `${Number(match[3])}.${Number(match[2])}.${match[1]}` : String(text || "");
-}
-
-/** A date as "yyyy-mm-dd" in the browser's time zone (the same form the server saves). */
-function dayText(date) {
-  const pad = (number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 // ---------------------------------------------------------------------------
 // Ratings on the cards
 // ---------------------------------------------------------------------------
@@ -394,75 +383,8 @@ function fillRating(element, bookId) {
 }
 
 // ---------------------------------------------------------------------------
-// Form validation (the server checks the same rules again)
+// Pop-up helpers
 // ---------------------------------------------------------------------------
-
-/** "  ישראל   ישראלי " -> "ישראל ישראלי" */
-function cleanName(name) {
-  return name.replace(/\s+/g, " ").trim();
-}
-
-/** Removes spaces, so "123 4567" is accepted as "1234567". */
-function cleanPersonalId(id) {
-  return id.replace(/\s/g, "");
-}
-
-/** Returns a Hebrew error message, or "" if the name is OK. */
-function validateName(rawName) {
-  const name = cleanName(rawName);
-  if (!name) return "יש להזין שם מלא.";
-  if (name.split(" ").length < 2) return "יש להזין שם פרטי ושם משפחה.";
-  if (!/^[א-תA-Za-z\s'"׳״.\-]+$/.test(name)) return "השם יכול להכיל אותיות בלבד.";
-  return "";
-}
-
-/** Returns a Hebrew error message, or "" if the personal number is 7 digits. */
-function validatePersonalId(rawId) {
-  const id = cleanPersonalId(rawId);
-  if (!id) return "יש להזין מספר אישי.";
-  if (!/^\d+$/.test(id)) return "המספר האישי יכול להכיל ספרות בלבד.";
-  if (id.length !== 7) return `מספר אישי צריך להכיל בדיוק 7 ספרות (הוזנו ${id.length}).`;
-  return "";
-}
-
-/** Shows (or clears) the error under one input. Returns true if there is no error. */
-function showFieldError(input, errorElement, message) {
-  errorElement.textContent = message;
-  input.setAttribute("aria-invalid", message ? "true" : "false");
-  return !message;
-}
-
-/** Checks a name + personal-number pair of inputs. Focuses the first wrong one. */
-function validateIdentityFields(prefix) {
-  const nameInput = $(`${prefix}-name`);
-  const idInput = $(`${prefix}-id`);
-  const nameOk = showFieldError(nameInput, $(`${prefix}-name-error`), validateName(nameInput.value));
-  const idOk = showFieldError(idInput, $(`${prefix}-id-error`), validatePersonalId(idInput.value));
-  if (!nameOk) nameInput.focus();
-  else if (!idOk) idInput.focus();
-  return nameOk && idOk;
-}
-
-/** Clears a field's error as soon as the user starts fixing it. */
-function clearErrorWhileTyping(prefix) {
-  for (const field of ["name", "id"]) {
-    $(`${prefix}-${field}`).addEventListener("input", () =>
-      showFieldError($(`${prefix}-${field}`), $(`${prefix}-${field}-error`), ""));
-  }
-}
-
-/** Shows a general error (for example from the server) at the bottom of a form. */
-function showFormError(element, message) {
-  element.textContent = message;
-  element.hidden = !message;
-}
-
-/** Disables a button and changes its text while waiting for the server. */
-function setBusy(button, busy, busyText) {
-  if (busy) button.dataset.text = button.textContent;
-  button.textContent = busy ? busyText : button.dataset.text;
-  button.disabled = busy;
-}
 
 /** Every button with data-close closes the pop-up it is in. */
 function setUpCloseButtons(dialog) {
@@ -496,11 +418,6 @@ function openChooseDialog(book) {
   $("choose-book-title").textContent = book.title;
   $("choose-dialog").showModal();
   $("choose-name").focus();
-}
-
-/** סגל has no מחלקות, so the מחלקה field shows only for the other מחזורים. */
-function cohortNeedsDepartment(cohort) {
-  return cohort !== "" && cohort !== "סגל";
 }
 
 function showDepartmentField() {
@@ -640,11 +557,6 @@ function createReviewItem(review) {
     item.append(text);
   }
   return item;
-}
-
-/** 'כ"א' -> 'מחזור כ"א', but staff are just "סגל". */
-function cohortLabel(cohort) {
-  return cohort === "סגל" ? cohort : `מחזור ${cohort}`;
 }
 
 async function handleReviewSubmit(event) {
@@ -834,6 +746,7 @@ function resetMineDialog() {
 let adminIdentity = null;
 let adminChoices = []; // every choice, from the server
 let adminLoans = [];   // every loan, from the server
+let adminRequests = []; // every loan request, from the server
 
 function setUpAdminDialog() {
   const dialog = $("admin-dialog");
@@ -857,6 +770,8 @@ function setUpAdminDialog() {
   }
   setUpLending();
   setUpAddBook();
+  $("requests-search").addEventListener("input", renderRequests);
+  $("requests-filter").addEventListener("change", renderRequests);
   dialog.addEventListener("close", () => { if (!dialog.open) resetAdminDialog(); });
 }
 
@@ -902,6 +817,8 @@ function showAdminData(result) {
   renderAdminChoices();
   renderAddedBooks();
   applyAdminLoans(result);
+  adminRequests = result.requests || [];
+  renderRequests();
 }
 
 /** Shows one tab of the control panel and hides the others. */
@@ -1062,6 +979,11 @@ function resetAdminDialog() {
   adminIdentity = null;
   adminChoices = [];
   adminLoans = [];
+  adminRequests = [];
+  $("requests-search").value = "";
+  $("requests-filter").value = "open";
+  $("requests-list").replaceChildren();
+  $("requests-badge").hidden = true;
   resetLendForm();
   resetAddBookForm();
   $("loans-search").value = "";
@@ -1449,4 +1371,129 @@ async function handleRemoveBook(book, button) {
   renderAddedBooks();
   fillLendBookOptions();
   renderAdminChoices();
+}
+
+// ---------------------------------------------------------------------------
+// Control panel: loan requests (books people typed in on request.html)
+// ---------------------------------------------------------------------------
+
+const OPEN_STATUSES = ["ממתינה", "אושרה"];
+const CLOSED_STATUSES = ["הוחזרה", "נדחתה", "בוטלה"];
+
+/** Does a request match the "הצגה" menu? */
+function requestMatchesFilter(request, filter) {
+  if (filter === "all") return true;
+  if (filter === "open") return OPEN_STATUSES.includes(request.status);
+  if (filter === "closed") return CLOSED_STATUSES.includes(request.status);
+  return request.status === filter;
+}
+
+/** Draws the requests: waiting ones first (oldest on top, so nobody waits forever), then the rest, newest first. */
+function renderRequests() {
+  const filter = $("requests-filter").value;
+  const search = $("requests-search").value.trim().toLowerCase();
+  const pending = adminRequests.filter((request) => request.status === "ממתינה").length;
+  const approved = adminRequests.filter((request) => request.status === "אושרה").length;
+
+  $("requests-badge").textContent = pending;
+  $("requests-badge").hidden = pending === 0;
+  $("requests-badge").setAttribute("aria-label", `${pending} ממתינות`);
+  $("requests-summary").textContent = adminRequests.length === 0 ? "" :
+    [`${pending === 1 ? "בקשה אחת ממתינה" : `${pending} בקשות ממתינות`} לטיפול`,
+      approved ? `${approved === 1 ? "אחת אושרה" : `${approved} אושרו`} ומחכות לאיסוף` : ""]
+      .filter(Boolean).join(", ") + ".";
+
+  const shown = adminRequests
+    .filter((request) => requestMatchesFilter(request, filter))
+    .filter((request) => !search ||
+      [request.title, request.author, request.name, request.personalId, request.note]
+        .some((text) => String(text || "").toLowerCase().includes(search)))
+    .sort((a, b) => {
+      const aWaiting = a.status === "ממתינה", bWaiting = b.status === "ממתינה";
+      if (aWaiting !== bWaiting) return aWaiting ? -1 : 1;
+      return aWaiting ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date);
+    });
+
+  $("requests-list").replaceChildren(...shown.map(createRequestItem));
+  $("requests-empty").textContent = adminRequests.length === 0 ? "עדיין אין בקשות השאלה."
+    : search ? "לא נמצאו בקשות שמתאימות לחיפוש." : "אין בקשות כאלה.";
+  $("requests-empty").hidden = shown.length > 0;
+}
+
+function createRequestItem(request) {
+  const item = document.createElement("li");
+  item.className = "request-item";
+
+  const top = document.createElement("div");
+  top.className = "myreq-top";
+  const title = document.createElement("strong");
+  title.dir = "auto";
+  title.textContent = request.author ? `${request.title} · ${request.author}` : request.title;
+  top.append(title, createStatusChip(request.status, false));
+
+  const who = document.createElement("p");
+  who.className = "loan-line";
+  who.textContent = [`${request.name} (${request.personalId})`, profileLabel(request)].filter(Boolean).join(" · ");
+  const dates = document.createElement("p");
+  dates.className = "loan-line loan-dates";
+  dates.textContent = [`נשלחה ב-${formatTime(request.date)}`,
+    request.updated ? `עודכנה ב-${formatTime(request.updated)}${request.updatedBy ? ` על ידי ${request.updatedBy}` : ""}` : ""]
+    .filter(Boolean).join(" · ");
+  item.append(top, who, dates);
+
+  if (request.note) {
+    const note = document.createElement("p");
+    note.className = "request-reply";
+    note.dir = "auto";
+    note.textContent = `הערת המבקש: ${request.note}`;
+    item.append(note);
+  }
+
+  // Change the status and the reply the person sees.
+  const form = document.createElement("form");
+  form.className = "request-answer";
+  form.noValidate = true;
+  const status = document.createElement("select");
+  status.setAttribute("aria-label", `סטטוס הבקשה לספר ${request.title}`);
+  const statuses = Object.keys(REQUEST_STATUSES);
+  if (!statuses.includes(request.status)) statuses.unshift(request.status); // typed by hand in the sheet
+  status.replaceChildren(...statuses.map((value) => new Option(value, value)));
+  status.value = request.status;
+  const reply = document.createElement("input");
+  reply.type = "text";
+  reply.maxLength = 500;
+  reply.dir = "auto";
+  reply.value = request.reply || "";
+  reply.placeholder = "תשובה למבקש (לא חובה)";
+  reply.setAttribute("aria-label", `תשובה למבקש על הספר ${request.title}`);
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "btn btn-primary btn-small";
+  save.textContent = "שמירה";
+  form.append(status, reply, save);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    handleRequestAnswer(request, status.value, reply.value.trim(), save);
+  });
+  item.append(form);
+  return item;
+}
+
+async function handleRequestAnswer(request, status, reply, button) {
+  if (!adminIdentity) return;
+  showFormError($("admin-panel-error"), "");
+  if (!REQUEST_STATUSES[status]) {
+    showFormError($("admin-panel-error"), "יש לבחור סטטוס מהרשימה.");
+    return;
+  }
+  setBusy(button, true, "שומר…");
+  const result = await adminSetRequestStatus(adminIdentity.name, adminIdentity.id, adminIdentity.password,
+    request.requestId, status, reply);
+  setBusy(button, false);
+  if (!result.ok) {
+    showFormError($("admin-panel-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  adminRequests = result.requests || [];
+  renderRequests();
 }

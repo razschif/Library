@@ -13,6 +13,9 @@
  *   POST {action: "mine", ...}   -> list the book ids a person chose
  *   GET  ...?action=settings     -> the site settings (for now: show book covers or not)
  *   GET  ...?action=catalog      -> books added by admins, and how many copies of each book are free
+ *   POST {action: "requestLoan", ...}   -> ask the library to lend books (titles typed freely)
+ *   POST {action: "myRequests", ...}    -> a person's loan requests and their status
+ *   POST {action: "cancelRequest", ...} -> cancel one of your own requests that is still waiting
  *   POST {action: "admin", ...}         -> ADMINS ONLY: every choice and loan, with names and personal numbers
  *   POST {action: "adminSettings", ...} -> ADMINS ONLY: change the site settings
  *   POST {action: "adminAddBook", ...}    -> ADMINS ONLY: add a book to the site
@@ -20,11 +23,14 @@
  *   POST {action: "adminLend", ...}       -> ADMINS ONLY: lend a copy of a book to someone
  *   POST {action: "adminReturn", ...}     -> ADMINS ONLY: mark a loan as returned
  *   POST {action: "adminSetCopies", ...}  -> ADMINS ONLY: set how many copies of a book the library has
+ *   POST {action: "adminRequestStatus", ...} -> ADMINS ONLY: change a loan request's status and reply
  *
  * Books come from two places: Books.gs (made by convert.py from books.xlsx)
  * and the "ספרים שנוספו" tab (books admins added on the site, ids from 1001).
  * Loans are saved in the "השאלות" tab and copy counts in the "עותקים" tab.
- * All three tabs can also be read and edited by hand in the sheet.
+ * Loan requests (books people ask for, typed freely, not from the list) are
+ * saved in the "בקשות השאלה" tab, one row per book.
+ * All these tabs can also be read and edited by hand in the sheet.
  *
  * Admins are listed in the sheet tab "מנהלים" (full name, personal number,
  * password). Run setUpAdminTabs() once from the editor to create it.
@@ -103,6 +109,21 @@ var COPIES_HEADERS = ['מספר ספר', 'שם הספר', 'עותקים'];
 var DEFAULT_COPIES = 1;
 var MAX_COPIES = 99;
 
+// Loan requests: people type the books they want; they don't have to be on the site.
+// One row per book. A row's status moves from "ממתינה" on; admins change it in the
+// control panel or by typing one of REQUEST_STATUSES in the sheet.
+var REQUESTS_SHEET_NAME = 'בקשות השאלה';
+var REQUEST_HEADERS = ['מזהה', 'מספר בקשה', 'זמן', 'שם הספר', 'מחבר', 'שם מלא', 'מספר אישי', 'מחזור', 'מחלקה',
+  'הערה', 'סטטוס', 'תשובת הספרייה', 'עודכן בתאריך', 'עודכן על ידי'];
+var REQUEST_STATUS_COLUMN = 11;
+var STATUS_PENDING = 'ממתינה';
+var STATUS_CANCELLED = 'בוטלה';
+var REQUEST_STATUSES = [STATUS_PENDING, 'אושרה', 'הושאלה', 'הוחזרה', 'נדחתה', STATUS_CANCELLED];
+var MAX_BOOKS_PER_REQUEST = 5;
+var MAX_OPEN_REQUESTS = 15;        // books a person may have waiting or approved at once
+var MAX_REQUEST_NOTE_LENGTH = 500;
+var MAX_REQUEST_REPLY_LENGTH = 500;
+
 // ---------------------------------------------------------------------------
 // Entry points (Google calls these automatically)
 // ---------------------------------------------------------------------------
@@ -152,6 +173,19 @@ function doPost(e) {
   if (request.action === 'mine') {
     return jsonResponse(getChoicesOf(name, personalId));
   }
+  if (request.action === 'requestLoan') {
+    return jsonResponse(withLock(function () {
+      return saveLoanRequest(name, personalId, request);
+    }));
+  }
+  if (request.action === 'myRequests') {
+    return jsonResponse(getRequestsOf(name, personalId));
+  }
+  if (request.action === 'cancelRequest') {
+    return jsonResponse(withLock(function () {
+      return cancelRequest(name, personalId, String(request.requestId || ''));
+    }));
+  }
   if (request.action === 'add' || request.action === 'remove' || request.action === 'review') {
     var bookId = String(request.bookId);
     if (!bookTitle(bookId)) {
@@ -190,7 +224,7 @@ function doPost(e) {
 function saveChoice(bookId, name, personalId, cohort, department) {
   var rows = rowsOfPerson(personalId);
 
-  var nameError = checkSameName(rows.concat(reviewsOfPerson(personalId)), name);
+  var nameError = checkSameName(identityRows(personalId, rows), name);
   if (nameError) return { ok: false, error: nameError };
 
   var alreadyChosen = rows.some(function (row) { return row.bookId === bookId; });
@@ -228,7 +262,7 @@ function saveChoice(bookId, name, personalId, cohort, department) {
 function deleteChoice(bookId, name, personalId) {
   var rows = rowsOfPerson(personalId);
 
-  var nameError = checkSameName(rows.concat(reviewsOfPerson(personalId)), name);
+  var nameError = checkSameName(identityRows(personalId, rows), name);
   if (nameError) return { ok: false, error: nameError };
 
   var match = rows.filter(function (row) { return row.bookId === bookId; })[0];
@@ -255,7 +289,7 @@ function profileOf(rows) {
  */
 function getChoicesOf(name, personalId) {
   var rows = rowsOfPerson(personalId);
-  var nameError = checkSameName(rows.concat(reviewsOfPerson(personalId)), name);
+  var nameError = checkSameName(identityRows(personalId, rows), name);
   if (nameError) return { ok: false, error: nameError };
   var loans = readAllLoans()
     .filter(function (loan) { return !loan.returnedDate && loan.personalId === personalId && loan.name === name; })
@@ -276,7 +310,7 @@ function countChoicesPerBook() {
 function saveReview(bookId, name, personalId, rating, text, cohort) {
   var reviews = reviewsOfPerson(personalId);
 
-  var nameError = checkSameName(rowsOfPerson(personalId).concat(reviews), name);
+  var nameError = checkSameName(identityRows(personalId, null, reviews), name);
   if (nameError) return { ok: false, error: nameError };
 
   var existing = reviews.filter(function (row) { return row.bookId === bookId; })[0];
@@ -587,7 +621,7 @@ function lendBook(bookId, borrowerName, borrowerId, dueDate, adminName) {
   if (dueDate < today()) return { ok: false, error: 'תאריך ההחזרה כבר עבר.' };
 
   // The same personal number must always come with the same name, like on the rest of the site.
-  var known = rowsOfPerson(borrowerId).concat(reviewsOfPerson(borrowerId))[0];
+  var known = identityRows(borrowerId)[0];
   if (known && known.name !== borrowerName) {
     return { ok: false, error: 'המספר האישי הזה רשום באתר בשם "' + known.name + '". יש להקליד את השם כך.' };
   }
@@ -637,6 +671,177 @@ function setCopies(bookId, count) {
 }
 
 // ---------------------------------------------------------------------------
+// Loan requests (books typed by the person, not from the list)
+// ---------------------------------------------------------------------------
+
+/** Reads every request row. Rows with no title or name (half-typed in the sheet) are skipped. */
+function readAllRequests() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(REQUESTS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, REQUEST_HEADERS.length).getDisplayValues()
+    .map(function (cells, index) {
+      return {
+        rowNumber: index + 2,
+        requestId: String(cells[0]).trim(),
+        groupId: String(cells[1]).trim(),
+        date: String(cells[2]).trim(),
+        title: String(cells[3]).trim(),
+        author: String(cells[4]).trim(),
+        name: normalizeName(cells[5]),
+        personalId: String(cells[6]).replace(/\s/g, ''),
+        cohort: String(cells[7]).trim(),
+        department: String(cells[8]).trim(),
+        note: String(cells[9]).trim(),
+        status: String(cells[10]).trim() || STATUS_PENDING,
+        reply: String(cells[11]).trim(),
+        updated: String(cells[12]).trim(),
+        updatedBy: String(cells[13]).trim()
+      };
+    })
+    .filter(function (row) { return row.title && row.name; });
+}
+
+function requestsOfPerson(personalId) {
+  return readAllRequests().filter(function (row) { return row.personalId === personalId; });
+}
+
+/**
+ * Every row that ties a personal number to a name: choices, reviews and loan requests.
+ * Pass rows already read (choices or reviews) to save reading them again.
+ */
+function identityRows(personalId, choiceRows, reviewRows) {
+  return (choiceRows || rowsOfPerson(personalId))
+    .concat(reviewRows || reviewsOfPerson(personalId), requestsOfPerson(personalId));
+}
+
+/** "Open" = still needs the library to do something, or the book is out. */
+function isOpenRequest(row) {
+  return row.status === STATUS_PENDING || row.status === 'אושרה';
+}
+
+/** Saves a new loan request: one row per book. */
+function saveLoanRequest(name, personalId, input) {
+  var nameError = checkSameName(identityRows(personalId), name);
+  if (nameError) return { ok: false, error: nameError };
+
+  var cohort = String(input.cohort || '');
+  var department = String(input.department || '');
+  var profileError = getCohortError(cohort) || getDepartmentError(cohort, department);
+  if (profileError) return { ok: false, error: profileError };
+  if (!needsDepartment(cohort)) department = '';
+
+  var books = (Array.isArray(input.books) ? input.books : [])
+    .map(function (book) {
+      return {
+        title: String((book && book.title) || '').replace(/\s+/g, ' ').trim(),
+        author: String((book && book.author) || '').replace(/\s+/g, ' ').trim()
+      };
+    })
+    .filter(function (book) { return book.title || book.author; });
+  if (books.length === 0) return { ok: false, error: 'יש לכתוב את שם הספר המבוקש.' };
+  if (books.length > MAX_BOOKS_PER_REQUEST) {
+    return { ok: false, error: 'אפשר לבקש עד ' + MAX_BOOKS_PER_REQUEST + ' ספרים בבקשה אחת.' };
+  }
+  for (var i = 0; i < books.length; i++) {
+    if (!books[i].title) return { ok: false, error: 'יש לכתוב שם ספר לכל מחבר שהוזן.' };
+    if (books[i].title.length > 200) return { ok: false, error: 'שם הספר ארוך מדי.' };
+    if (books[i].author.length > 120) return { ok: false, error: 'שם המחבר ארוך מדי.' };
+  }
+  var keys = books.map(function (book) { return titleKey(book.title); });
+  if (keys.some(function (key, index) { return keys.indexOf(key) !== index; })) {
+    return { ok: false, error: 'אותו ספר מופיע פעמיים בבקשה.' };
+  }
+  var note = normalizeReviewText(input.note);
+  if (note.length > MAX_REQUEST_NOTE_LENGTH) return { ok: false, error: 'ההערה ארוכה מדי.' };
+
+  var open = requestsOfPerson(personalId).filter(isOpenRequest);
+  var repeated = books.filter(function (book) {
+    return open.some(function (row) { return titleKey(row.title) === titleKey(book.title); });
+  })[0];
+  if (repeated) {
+    return { ok: false, error: 'כבר ביקשת את "' + repeated.title + '" והבקשה עוד פתוחה. אפשר לראות אותה ב"הבקשות שלי".' };
+  }
+  if (open.length + books.length > MAX_OPEN_REQUESTS) {
+    return { ok: false, error: 'יש לך כבר ' + open.length + ' בקשות פתוחות. אפשר לבקש עוד אחרי שהספרייה תטפל בהן.' };
+  }
+
+  var groupId = Utilities.getUuid().slice(0, 6);
+  var time = new Date().toISOString();
+  var values = books.map(function (book) {
+    return [Utilities.getUuid().slice(0, 8), groupId, time, book.title, book.author, name, personalId,
+      cohort, department, note, STATUS_PENDING, '', '', ''];
+  });
+  var sheet = getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS);
+  var range = sheet.getRange(nextFreeRow(sheet, values.length), 1, values.length, REQUEST_HEADERS.length);
+  range.setNumberFormat('@'); // text only, so nothing typed is ever run as a formula
+  range.setValues(values);
+  return { ok: true, count: values.length };
+}
+
+/** The person's own requests, newest first. Only what they may see: no admin names. */
+function getRequestsOf(name, personalId) {
+  var nameError = checkSameName(identityRows(personalId), name);
+  if (nameError) return { ok: false, error: nameError };
+  return {
+    ok: true,
+    requests: requestsOfPerson(personalId)
+      .sort(function (a, b) { return a.date < b.date ? 1 : -1; })
+      .map(function (row) {
+        return { requestId: row.requestId, date: row.date, title: row.title, author: row.author,
+          note: row.note, status: row.status, reply: row.reply, updated: row.updated };
+      })
+  };
+}
+
+/** A person cancels one of their own requests, while it's still waiting. */
+function cancelRequest(name, personalId, requestId) {
+  var nameError = checkSameName(identityRows(personalId), name);
+  if (nameError) return { ok: false, error: nameError };
+  var row = requestsOfPerson(personalId).filter(function (r) { return r.requestId && r.requestId === requestId; })[0];
+  if (!row) return { ok: false, error: 'הבקשה לא נמצאה. רעננו את הדף ונסו שוב.' };
+  if (row.status !== STATUS_PENDING) {
+    return { ok: false, error: 'אפשר לבטל רק בקשה שממתינה. הבקשה הזו כבר ' + row.status + '.' };
+  }
+  writeRequestStatus(row, STATUS_CANCELLED, row.reply, name);
+  return { ok: true };
+}
+
+/** Writes a request's status and reply, with today's date and who changed it. */
+function writeRequestStatus(row, status, reply, changedBy) {
+  var sheet = getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS);
+  var range = sheet.getRange(row.rowNumber, REQUEST_STATUS_COLUMN, 1, 4);
+  range.setNumberFormat('@');
+  range.setValues([[status, reply, today(), changedBy]]);
+}
+
+/** Every request, for the control panel. Rows typed by hand get an id first. Run inside withLock(). */
+function requestsForAdmin() {
+  var missing = readAllRequests().filter(function (row) { return !row.requestId; });
+  if (missing.length) {
+    var sheet = getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS);
+    missing.forEach(function (row) {
+      sheet.getRange(row.rowNumber, 1).setNumberFormat('@').setValue(Utilities.getUuid().slice(0, 8));
+    });
+  }
+  return readAllRequests().map(function (row) {
+    delete row.rowNumber;
+    return row;
+  });
+}
+
+/** An admin changes a request's status and the reply the person sees. */
+function setRequestStatus(requestId, status, reply, adminName) {
+  status = String(status || '');
+  reply = normalizeReviewText(reply);
+  if (REQUEST_STATUSES.indexOf(status) === -1) return { ok: false, error: 'סטטוס לא מוכר.' };
+  if (reply.length > MAX_REQUEST_REPLY_LENGTH) return { ok: false, error: 'התשובה ארוכה מדי.' };
+  var row = readAllRequests().filter(function (r) { return r.requestId && r.requestId === String(requestId); })[0];
+  if (!row) return { ok: false, error: 'הבקשה לא נמצאה. לחצו על "רענון" ונסו שוב.' };
+  writeRequestStatus(row, status, reply, adminName);
+  return { ok: true, requests: requestsForAdmin() };
+}
+
+// ---------------------------------------------------------------------------
 // Admins and settings
 // ---------------------------------------------------------------------------
 
@@ -650,6 +855,7 @@ function handleAdminAction(request, adminName) {
         data.settings = readSettings();
         data.choices = getAllChoicesForAdmin();
         data.addedBooks = readAddedBooks();
+        data.requests = requestsForAdmin();
         return data;
       });
     case 'adminSettings':
@@ -666,6 +872,10 @@ function handleAdminAction(request, adminName) {
       return withLock(function () { return returnLoan(request.loanId); });
     case 'adminSetCopies':
       return withLock(function () { return setCopies(request.bookId, request.copies); });
+    case 'adminRequestStatus':
+      return withLock(function () {
+        return setRequestStatus(request.requestId, request.status, request.reply, adminName);
+      });
   }
   return { ok: false, error: 'בקשה לא מוכרת.' };
 }
@@ -684,6 +894,7 @@ function setUpAdminTabs() {
   getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS).getRange('A:I').setNumberFormat('@');
   getOrCreateSheet(COPIES_SHEET_NAME, COPIES_HEADERS).getRange('A:C').setNumberFormat('@');
   getOrCreateSheet(ADDED_BOOKS_SHEET_NAME, ADDED_BOOK_HEADERS).getRange('A:I').setNumberFormat('@');
+  getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS).getRange('A:N').setNumberFormat('@');
   Logger.log('Done. Add admins to the "' + ADMINS_SHEET_NAME + '" tab.');
 }
 

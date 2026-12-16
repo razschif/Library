@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-12-16">
+  <link rel="stylesheet" href="style.css?v=2026-12-17">
 </head>
 <body>
 
@@ -22,7 +22,10 @@
         <span class="accent-rule" aria-hidden="true"></span>
         <p class="intro">בוחרים נושא, מעיינים בספרים ובוחרים ספר. אפשר לבחור יותר מספר אחד ולהסיר בחירה בכל זמן.</p>
       </div>
-      <button type="button" id="my-choices-btn" class="btn btn-secondary">הבחירות שלי</button>
+      <div class="header-actions">
+        <a href="request.html" class="btn btn-secondary">בקשת השאלה</a>
+        <button type="button" id="my-choices-btn" class="btn btn-secondary">הבחירות שלי</button>
+      </div>
     </div>
   </header>
 
@@ -317,11 +320,12 @@
       </div>
     </form>
 
-    <!-- Step 2: the control panel, in four tabs -->
+    <!-- Step 2: the control panel, in tabs -->
     <div id="admin-panel" hidden>
       <div class="admin-top">
         <div class="admin-tabs" id="admin-tabs" aria-label="חלקי לוח הבקרה">
           <button type="button" class="admin-tab" data-tab="choices" aria-pressed="true">בחירות</button>
+          <button type="button" class="admin-tab" data-tab="requests" aria-pressed="false">בקשות <span class="tab-badge" id="requests-badge" hidden></span></button>
           <button type="button" class="admin-tab" data-tab="loans" aria-pressed="false">השאלות</button>
           <button type="button" class="admin-tab" data-tab="books" aria-pressed="false">הוספת ספרים</button>
           <button type="button" class="admin-tab" data-tab="settings" aria-pressed="false">הגדרות</button>
@@ -348,6 +352,31 @@
         </div>
         <div id="admin-choices" class="admin-choices"></div>
         <p id="admin-empty" class="hint" hidden></p>
+      </section>
+
+      <!-- Tab: loan requests (books people typed in on request.html) -->
+      <section class="admin-section" data-tab-panel="requests" aria-labelledby="requests-heading" hidden>
+        <h3 id="requests-heading" class="admin-section-title">בקשות השאלה</h3>
+        <p id="requests-summary" class="hint"></p>
+        <div class="admin-tools">
+          <label class="control">
+            <span class="control-label">חיפוש</span>
+            <input type="search" id="requests-search" placeholder="ספר, מחבר, שם או מספר אישי">
+          </label>
+          <label class="control">
+            <span class="control-label">הצגה</span>
+            <select id="requests-filter">
+              <option value="open">פתוחות (ממתינות ומאושרות)</option>
+              <option value="ממתינה">ממתינות</option>
+              <option value="הושאלה">הושאלו</option>
+              <option value="closed">סגורות (הוחזרו, נדחו, בוטלו)</option>
+              <option value="all">הכול</option>
+            </select>
+          </label>
+        </div>
+        <ul id="requests-list" class="requests-list"></ul>
+        <p id="requests-empty" class="hint" hidden></p>
+        <p class="hint small">הבקשות נשמרות בגיליון, בלשונית "בקשות השאלה" (שורה לכל ספר). אפשר לשנות שם את הסטטוס ואת תשובת הספרייה גם ידנית. המבקשים רואים את הסטטוס ואת התשובה בעמוד "בקשת השאלה".</p>
       </section>
 
       <!-- Tab: lending physical copies -->
@@ -492,9 +521,10 @@
     </div>
   </dialog>
 
-  <!-- api.js must load first: script.js uses its functions -->
-  <script src="api.js?v=2026-12-16"></script>
-  <script src="script.js?v=2026-12-16"></script>
+  <!-- api.js and common.js must load first: script.js uses their functions -->
+  <script src="api.js?v=2026-12-17"></script>
+  <script src="common.js?v=2026-12-17"></script>
+  <script src="script.js?v=2026-12-17"></script>
   <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
        so browsers load the new files instead of old saved copies. -->
 </body>

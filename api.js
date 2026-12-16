@@ -12,16 +12,22 @@
  *   submitReview(bookId, name, id, rating, text, cohort) -> save (or replace) a person's review
  *   getReviews()                    -> {bookId: [{rating, text, date, name, cohort}]}, no personal numbers
  *   getSettings()                   -> {settings: {showCovers}} - public site settings
+ *   requestLoan(name, id, request)  -> ask to borrow books typed freely:
+ *                                      request = {cohort, department, books: [{title, author}], note}
+ *   getMyRequests(name, id)         -> {requests: [{requestId, date, title, author, note, status, reply, updated}]}
+ *   cancelLoanRequest(name, id, requestId) -> cancel your own request while it's still waiting
  *   getCatalog()                    -> {addedBooks: [books added by admins, like books.json],
  *                                       availability: {bookId: {copies, onLoan, nextDue}}} - no names
  *   adminGetData(name, id, password)          -> ADMINS ONLY: {settings, choices: [{date, bookId, title, name, personalId, cohort, department}],
- *                                                addedBooks, loans: [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}], availability}
+ *                                                addedBooks, requests: [{requestId, groupId, date, title, author, name, personalId,
+ *                                                  cohort, department, note, status, reply, updated, updatedBy}], loans: [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}], availability}
  *   adminSaveSettings(name, id, password, settings) -> ADMINS ONLY: save settings, returns {settings}
  *   adminAddBook(name, id, password, book)    -> ADMINS ONLY: add a book ({title, author, subject, years, description, link, copies}), returns {book}
  *   adminRemoveBook(name, id, password, bookId) -> ADMINS ONLY: remove a book an admin added
  *   adminLend(name, id, password, loan)       -> ADMINS ONLY: lend a copy ({bookId, borrowerName, borrowerId, dueDate}), returns {loans, availability}
  *   adminReturn(name, id, password, loanId)   -> ADMINS ONLY: mark a loan returned, returns {loans, availability}
  *   adminSetCopies(name, id, password, bookId, copies) -> ADMINS ONLY: set a book's number of copies, returns {loans, availability}
+ *   adminSetRequestStatus(name, id, password, requestId, status, reply) -> ADMINS ONLY: answer a loan request, returns {requests}
  *   isDemoMode()                    -> true if no server is connected yet
  *
  * Every function returns a Promise of an object:
@@ -95,6 +101,26 @@ function adminGetData(name, id, password) {
 function adminSaveSettings(name, id, password, settings) {
   if (isDemoMode()) return demoServer.adminSettings(name, id, password, settings);
   return postToServer({ action: "adminSettings", name, id, password, settings });
+}
+
+function requestLoan(name, id, request) {
+  if (isDemoMode()) return demoServer.requestLoan(name, id, request);
+  return postToServer({ action: "requestLoan", name, id, ...request });
+}
+
+function getMyRequests(name, id) {
+  if (isDemoMode()) return demoServer.myRequests(name, id);
+  return postToServer({ action: "myRequests", name, id });
+}
+
+function cancelLoanRequest(name, id, requestId) {
+  if (isDemoMode()) return demoServer.cancelRequest(name, id, requestId);
+  return postToServer({ action: "cancelRequest", name, id, requestId });
+}
+
+function adminSetRequestStatus(name, id, password, requestId, status, reply) {
+  if (isDemoMode()) return demoServer.adminSetRequestStatus(name, id, password, requestId, status, reply);
+  return postToServer({ action: "adminRequestStatus", name, id, password, requestId, status, reply });
 }
 
 function getCatalog() {
@@ -174,6 +200,10 @@ const demoServer = (() => {
   const loans = [];      // [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}]
   const copies = new Map(); // bookId -> number of copies (default 1)
   let lastAddedId = 1000;
+  const requests = []; // loan requests, one per book, like the "בקשות השאלה" tab
+  const REQUEST_STATUSES = ["ממתינה", "אושרה", "הושאלה", "הוחזרה", "נדחתה", "בוטלה"];
+  const newId = () => Math.random().toString(16).slice(2, 10);
+  const titleKey = (title) => String(title).toLowerCase().replace(/[^0-9a-zא-ת]+/g, " ").trim();
   const DEMO_ADMIN = { name: "מנהל הדגמה", id: "1234567", password: "admin" };
   const COHORTS = ['כ', 'כ"א', 'כ"ב', 'סגל'];
   const DEPARTMENTS = ["1", "2", "3"];
@@ -209,7 +239,7 @@ const demoServer = (() => {
   const loansAnswer = () => answer({ ok: true, loans: loans.map((loan) => ({ ...loan })), availability: availability() });
 
   function checkPerson(name, id) {
-    const person = people.get(id) || reviewers.get(id);
+    const person = people.get(id) || reviewers.get(id) || requests.find((row) => row.personalId === id);
     if (person && person.name !== cleanName(name)) {
       return "השם לא תואם לשם שנרשם עם המספר האישי הזה. יש להקליד את השם בדיוק כמו בפעם הראשונה.";
     }
@@ -306,13 +336,65 @@ const demoServer = (() => {
       }
       choices.sort((a, b) => (a.date < b.date ? 1 : -1));
       return answer({ ok: true, settings: { ...settings }, choices,
-        addedBooks: addedBooks.map((book) => ({ ...book })), loans: loans.map((loan) => ({ ...loan })), availability: availability() });
+        addedBooks: addedBooks.map((book) => ({ ...book })), requests: requests.map((r) => ({ ...r })), loans: loans.map((loan) => ({ ...loan })), availability: availability() });
     },
     async adminSettings(name, id, password, newSettings) {
       const check = await this.admin(name, id, password);
       if (!check.ok) return check;
       if (typeof newSettings.showCovers === "boolean") settings.showCovers = newSettings.showCovers;
       return { ok: true, settings: { ...settings } };
+    },
+    requestLoan(name, id, { cohort, department, books, note }) {
+      const error = checkPerson(name, id);
+      if (error) return answer({ ok: false, error });
+      if (!COHORTS.includes(cohort)) return answer({ ok: false, error: "יש לבחור מחזור." });
+      if (needsDepartment(cohort) && !DEPARTMENTS.includes(department)) return answer({ ok: false, error: "יש לבחור מחלקה." });
+      const list = (books || []).map((book) => ({ title: cleanName(book.title || ""), author: cleanName(book.author || "") }))
+        .filter((book) => book.title || book.author);
+      if (list.length === 0) return answer({ ok: false, error: "יש לכתוב את שם הספר המבוקש." });
+      if (list.length > 5) return answer({ ok: false, error: "אפשר לבקש עד 5 ספרים בבקשה אחת." });
+      if (list.some((book) => !book.title)) return answer({ ok: false, error: "יש לכתוב שם ספר לכל מחבר שהוזן." });
+      const keys = list.map((book) => titleKey(book.title));
+      if (new Set(keys).size !== keys.length) return answer({ ok: false, error: "אותו ספר מופיע פעמיים בבקשה." });
+      const open = requests.filter((row) => row.personalId === id && ["ממתינה", "אושרה"].includes(row.status));
+      const repeated = list.find((book) => open.some((row) => titleKey(row.title) === titleKey(book.title)));
+      if (repeated) {
+        return answer({ ok: false, error: `כבר ביקשת את "${repeated.title}" והבקשה עוד פתוחה. אפשר לראות אותה ב"הבקשות שלי".` });
+      }
+      const groupId = newId().slice(0, 6);
+      const date = new Date().toISOString();
+      for (const book of list) {
+        requests.push({ requestId: newId(), groupId, date, title: book.title, author: book.author,
+          name: cleanName(name), personalId: id, cohort, department: needsDepartment(cohort) ? department : "",
+          note: String(note || "").trim(), status: "ממתינה", reply: "", updated: "", updatedBy: "" });
+      }
+      return answer({ ok: true, count: list.length });
+    },
+    myRequests(name, id) {
+      const error = checkPerson(name, id);
+      if (error) return answer({ ok: false, error });
+      const mine = requests.filter((row) => row.personalId === id)
+        .sort((a, b) => (a.date < b.date ? 1 : -1))
+        .map(({ requestId, date, title, author, note, status, reply, updated }) =>
+          ({ requestId, date, title, author, note, status, reply, updated }));
+      return answer({ ok: true, requests: mine });
+    },
+    cancelRequest(name, id, requestId) {
+      const error = checkPerson(name, id);
+      if (error) return answer({ ok: false, error });
+      const row = requests.find((r) => r.personalId === id && r.requestId === requestId);
+      if (!row) return answer({ ok: false, error: "הבקשה לא נמצאה. רעננו את הדף ונסו שוב." });
+      if (row.status !== "ממתינה") return answer({ ok: false, error: `אפשר לבטל רק בקשה שממתינה. הבקשה הזו כבר ${row.status}.` });
+      Object.assign(row, { status: "בוטלה", updated: todayText(), updatedBy: row.name });
+      return answer({ ok: true });
+    },
+    adminSetRequestStatus(name, id, password, requestId, status, reply) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      if (!REQUEST_STATUSES.includes(status)) return answer({ ok: false, error: "סטטוס לא מוכר." });
+      const row = requests.find((r) => r.requestId === requestId);
+      if (!row) return answer({ ok: false, error: 'הבקשה לא נמצאה. לחצו על "רענון" ונסו שוב.' });
+      Object.assign(row, { status, reply: String(reply || "").trim(), updated: todayText(), updatedBy: DEMO_ADMIN.name });
+      return answer({ ok: true, requests: requests.map((r) => ({ ...r })) });
     },
     catalog() {
       return answer({ ok: true, addedBooks: addedBooks.map((book) => ({ ...book })), availability: availability() });
