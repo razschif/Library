@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-12-01">
+  <link rel="stylesheet" href="style.css?v=2026-12-16">
 </head>
 <body>
 
@@ -90,6 +90,8 @@
           <a class="book-link" target="_blank" rel="noopener" hidden>לעיון בספר</a>
           <a class="book-link book-link-en" target="_blank" rel="noopener" lang="en" dir="ltr" hidden>English version</a>
         </div>
+        <!-- Physical copies: "available to borrow" or "on loan". Filled in by script.js -->
+        <p class="book-availability"></p>
         <div class="book-rating-row">
           <p class="book-rating"></p>
           <button type="button" class="btn btn-secondary btn-small reviews-btn">דירוג וביקורות</button>
@@ -197,6 +199,11 @@
     <div id="mine-results" hidden>
       <ul id="mine-list" class="mine-list"></ul>
       <p id="mine-empty" class="hint" hidden>עדיין לא בחרת ספרים.</p>
+      <!-- Books lent to this person now (only if there are any) -->
+      <div id="mine-loans-section" hidden>
+        <h3 class="review-form-title">ספרים שמושאלים אצלך</h3>
+        <ul id="mine-loans" class="mine-list"></ul>
+      </div>
       <div class="dialog-buttons">
         <button type="button" class="btn btn-primary" data-close>סגירה</button>
       </div>
@@ -310,25 +317,21 @@
       </div>
     </form>
 
-    <!-- Step 2: the control panel -->
+    <!-- Step 2: the control panel, in four tabs -->
     <div id="admin-panel" hidden>
-      <section class="admin-section" aria-labelledby="admin-settings-heading">
-        <h3 id="admin-settings-heading" class="admin-section-title">הגדרות האתר</h3>
-        <label class="toggle">
-          <input type="checkbox" id="admin-show-covers">
-          <span>הצגת כריכות הספרים לכל המשתמשים</span>
-        </label>
-        <div class="admin-save-row">
-          <button type="button" class="btn btn-primary btn-small" id="admin-save-settings">שמירת הגדרות</button>
-          <span id="admin-settings-status" class="admin-status" role="status"></span>
+      <div class="admin-top">
+        <div class="admin-tabs" id="admin-tabs" aria-label="חלקי לוח הבקרה">
+          <button type="button" class="admin-tab" data-tab="choices" aria-pressed="true">בחירות</button>
+          <button type="button" class="admin-tab" data-tab="loans" aria-pressed="false">השאלות</button>
+          <button type="button" class="admin-tab" data-tab="books" aria-pressed="false">הוספת ספרים</button>
+          <button type="button" class="admin-tab" data-tab="settings" aria-pressed="false">הגדרות</button>
         </div>
-      </section>
+        <button type="button" class="btn btn-secondary btn-small" id="admin-refresh">רענון</button>
+      </div>
 
-      <section class="admin-section" aria-labelledby="admin-choices-heading">
-        <div class="admin-choices-top">
-          <h3 id="admin-choices-heading" class="admin-section-title">מה כל אחד בחר</h3>
-          <button type="button" class="btn btn-secondary btn-small" id="admin-refresh">רענון</button>
-        </div>
+      <!-- Tab: who chose what -->
+      <section class="admin-section" data-tab-panel="choices" aria-labelledby="admin-choices-heading">
+        <h3 id="admin-choices-heading" class="admin-section-title">מה כל אחד בחר</h3>
         <p id="admin-summary" class="hint"></p>
         <div class="admin-tools">
           <label class="control">
@@ -347,6 +350,141 @@
         <p id="admin-empty" class="hint" hidden></p>
       </section>
 
+      <!-- Tab: lending physical copies -->
+      <section class="admin-section" data-tab-panel="loans" aria-labelledby="lend-heading" hidden>
+        <h3 id="lend-heading" class="admin-section-title">השאלת ספר</h3>
+        <form id="lend-form" novalidate>
+          <label class="field">
+            <span>ספר</span>
+            <select id="lend-book" required></select>
+            <span class="field-error" id="lend-book-error" aria-live="polite"></span>
+          </label>
+          <div class="copies-row">
+            <span id="lend-book-status" class="copies-status" aria-live="polite"></span>
+            <label class="copies-edit">
+              <span>עותקים בספרייה</span>
+              <input type="number" id="lend-copies" min="0" max="99" step="1" inputmode="numeric">
+            </label>
+            <button type="button" class="btn btn-secondary btn-small" id="lend-save-copies">עדכון</button>
+          </div>
+          <div class="field-pair">
+            <label class="field">
+              <span>שם מלא של השואל</span>
+              <input type="text" id="lend-name" maxlength="60" autocomplete="off" required>
+              <span class="field-error" id="lend-name-error" aria-live="polite"></span>
+            </label>
+            <label class="field">
+              <span>מספר אישי של השואל</span>
+              <input type="text" id="lend-id" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="7 ספרות" required>
+              <span class="field-error" id="lend-id-error" aria-live="polite"></span>
+            </label>
+          </div>
+          <label class="field">
+            <span>להחזיר עד</span>
+            <input type="date" id="lend-due" required>
+            <span class="field-error" id="lend-due-error" aria-live="polite"></span>
+          </label>
+          <p class="form-error" id="lend-error" role="alert" hidden></p>
+          <div class="admin-save-row">
+            <button type="submit" class="btn btn-primary btn-small" id="lend-submit">השאלה</button>
+            <span id="lend-status" class="admin-status" role="status"></span>
+          </div>
+        </form>
+
+        <h3 class="admin-section-title admin-subsection">כל ההשאלות</h3>
+        <p id="loans-summary" class="hint"></p>
+        <div class="admin-tools">
+          <label class="control">
+            <span class="control-label">חיפוש</span>
+            <input type="search" id="loans-search" placeholder="שם, מספר אישי או ספר">
+          </label>
+          <label class="control">
+            <span class="control-label">הצגה</span>
+            <select id="loans-filter">
+              <option value="active">מושאלים כרגע</option>
+              <option value="overdue">באיחור</option>
+              <option value="returned">הוחזרו</option>
+              <option value="all">הכול</option>
+            </select>
+          </label>
+        </div>
+        <ul id="loans-list" class="loans-list"></ul>
+        <p id="loans-empty" class="hint" hidden></p>
+        <p class="hint small">אפשר לנהל את ההשאלות גם בגיליון, בלשונית "השאלות": כדי לסמן שספר הוחזר, כותבים תאריך בעמודה "הוחזר בתאריך".</p>
+      </section>
+
+      <!-- Tab: adding books -->
+      <section class="admin-section" data-tab-panel="books" aria-labelledby="add-book-heading" hidden>
+        <h3 id="add-book-heading" class="admin-section-title">הוספת ספר לאתר</h3>
+        <form id="add-book-form" novalidate>
+          <label class="field">
+            <span>שם הספר</span>
+            <input type="text" id="add-title" maxlength="200" dir="auto" required>
+            <span class="field-error" id="add-title-error" aria-live="polite"></span>
+          </label>
+          <div class="field-pair">
+            <label class="field">
+              <span>מחבר (לא חובה)</span>
+              <input type="text" id="add-author" maxlength="120" dir="auto">
+            </label>
+            <label class="field">
+              <span>מקצוע</span>
+              <input type="text" id="add-subject" maxlength="80" list="subject-options" required>
+              <datalist id="subject-options"></datalist>
+              <span class="field-error" id="add-subject-error" aria-live="polite"></span>
+            </label>
+          </div>
+          <fieldset class="field years-field">
+            <legend>שנים רלוונטיות</legend>
+            <div class="year-options">
+              <label class="year-option"><input type="checkbox" name="add-years" value="1" checked> שנה א'</label>
+              <label class="year-option"><input type="checkbox" name="add-years" value="2" checked> שנה ב'</label>
+              <label class="year-option"><input type="checkbox" name="add-years" value="3" checked> שנה ג'</label>
+            </div>
+            <span class="field-error" id="add-years-error" aria-live="polite"></span>
+          </fieldset>
+          <label class="field">
+            <span>תקציר (לא חובה)</span>
+            <textarea id="add-description" rows="3" maxlength="2000" dir="auto"></textarea>
+          </label>
+          <div class="field-pair">
+            <label class="field">
+              <span>קישור לעותק דיגיטלי (לא חובה)</span>
+              <input type="url" id="add-link" maxlength="500" dir="ltr" placeholder="https://…">
+              <span class="field-error" id="add-link-error" aria-live="polite"></span>
+            </label>
+            <label class="field">
+              <span>עותקים בספרייה</span>
+              <input type="number" id="add-copies" min="0" max="99" step="1" value="1" inputmode="numeric">
+              <span class="field-error" id="add-copies-error" aria-live="polite"></span>
+            </label>
+          </div>
+          <p class="form-error" id="add-book-error" role="alert" hidden></p>
+          <div class="admin-save-row">
+            <button type="submit" class="btn btn-primary btn-small" id="add-book-submit">הוספת הספר</button>
+            <span id="add-book-status" class="admin-status" role="status"></span>
+          </div>
+        </form>
+
+        <h3 class="admin-section-title admin-subsection">ספרים שנוספו באתר</h3>
+        <ul id="added-books-list" class="mine-list"></ul>
+        <p id="added-books-empty" class="hint">עדיין לא נוספו ספרים באתר.</p>
+        <p class="hint small">הספרים נשמרים בגיליון, בלשונית "ספרים שנוספו", ואפשר לתקן אותם שם. ספרים מקובץ האקסל משנים בקובץ האקסל.</p>
+      </section>
+
+      <!-- Tab: site settings -->
+      <section class="admin-section" data-tab-panel="settings" aria-labelledby="admin-settings-heading" hidden>
+        <h3 id="admin-settings-heading" class="admin-section-title">הגדרות האתר</h3>
+        <label class="toggle">
+          <input type="checkbox" id="admin-show-covers">
+          <span>הצגת כריכות הספרים לכל המשתמשים</span>
+        </label>
+        <div class="admin-save-row">
+          <button type="button" class="btn btn-primary btn-small" id="admin-save-settings">שמירת הגדרות</button>
+          <span id="admin-settings-status" class="admin-status" role="status"></span>
+        </div>
+      </section>
+
       <p class="form-error" id="admin-panel-error" role="alert" hidden></p>
       <div class="dialog-buttons">
         <button type="button" class="btn btn-primary" data-close>יציאה</button>
@@ -355,8 +493,8 @@
   </dialog>
 
   <!-- api.js must load first: script.js uses its functions -->
-  <script src="api.js?v=2026-12-01"></script>
-  <script src="script.js?v=2026-12-01"></script>
+  <script src="api.js?v=2026-12-16"></script>
+  <script src="script.js?v=2026-12-16"></script>
   <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
        so browsers load the new files instead of old saved copies. -->
 </body>

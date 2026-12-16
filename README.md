@@ -13,7 +13,7 @@
 | `Books/` | Digital copies of the books (PDF / EPUB) |
 | `covers/` | Optional cover pictures |
 | `convert.py` | Turns `books.xlsx` into `books.json` and `apps-script/Books.gs` |
-| `apps-script/Code.gs` | The server code (Google Apps Script) |
+| `apps-script/Code.gs` | The server code (Google Apps Script): choices, reviews, admins, books added on the site and loans |
 | `apps-script/Books.gs` | List of valid book ids for the server. Created by `convert.py` |
 | `apps-script/DummyData.gs` | Optional. Adds or removes sample reviews and choices for trying out the site |
 
@@ -132,6 +132,57 @@ everyone, but never the personal number. Reviews with an empty מחזור column
 show no name. To take a review down, delete its row in the sheet. The מחזור
 options are listed in `index.html` and in `COHORTS` at the top of `Code.gs`
 (and in the demo server in `api.js`); keep them the same.
+
+**Adding books from the site.** In the control panel, the tab **הוספת ספרים**
+adds a book (title, author, subject, years, summary, an optional web link and
+the number of copies). It shows up on the site for everyone right away, with
+no `convert.py` and no new deployment. These books are saved in the sheet tab
+**ספרים שנוספו**, where you can also fix a typo by hand. They get ids from
+1001 up, so they never clash with the books from `books.xlsx`. A book added
+here can be removed in the same tab (only if no copy is on loan). Books from
+`books.xlsx` are still changed only in the Excel file. A book added on the
+site can't have a cover or a file in `Books/`. For those, add it to
+`books.xlsx` instead.
+
+**Lending books.** The tab **השאלות** in the control panel is the library desk:
+- **Lend:** choose the book, type the borrower's full name and personal
+  number, and the return date (two weeks by default). Quicker: in the tab
+  **בחירות**, the **השאלה** button next to a choice fills all of this in.
+- **Return:** click **הוחזר** next to the loan.
+- **Copies:** each book has 1 copy unless you change it. When you choose a
+  book, the form shows how many copies are free, and you can change the
+  number of copies there. 0 means the library has no physical copy.
+- **The list:** shows the books that are out now, with the ones due first on
+  top and late ones in red. The menu switches to late loans only, returned
+  books, or everything. You can search by name, personal number or book.
+
+The server refuses a loan when every copy is already out, or when the same
+person already has that book. It also refuses it when the personal number is
+saved on the site under a different name. Type the name the way the error
+message shows it.
+
+Everyone sees on each card whether the book is **זמין להשאלה** or **מושאל
+כרגע**, with the date it's due back, but never who has it. In "הבחירות שלי",
+people also see the books lent to them and when to return them.
+
+**Managing it in Google Sheets.** Everything is also in the sheet, and the
+sheet can be edited directly:
+- **השאלות:** one row per loan. To mark a book as returned, type a date (or
+  anything) in **הוחזר בתאריך**. You can also add a loan by hand: fill in
+  מספר ספר, שם מלא, מספר אישי, תאריך השאלה and להחזיר עד, and leave מזהה empty
+  (it's filled in the next time an admin opens the control panel). Dates can
+  be written as `2026-12-31` or `31/12/2026`. Use the sheet's own filter
+  (Data → Create a filter) to sort or filter it.
+- **עותקים:** the number of copies per book (מספר ספר, שם הספר, עותקים). A book
+  with no row here has 1 copy.
+- **ספרים שנוספו:** the books added on the site. Deleting a row removes the
+  book from the site.
+
+The tabs are created automatically the first time they're needed. To see them
+right away, run `setUpAdminTabs` again (see "To add admins" above).
+
+**After this update:** paste the new `Code.gs` into Apps Script and publish a
+new version (see "Changing the server code later").
 
 ---
 

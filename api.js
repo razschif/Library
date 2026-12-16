@@ -6,13 +6,22 @@
  *                                      cohort/department are needed only on the first choice;
  *                                      without them the answer is {ok: false, needProfile: true}
  *   removeChoice(bookId, name, id)  -> remove a book from a person's choices
- *   getMyChoices(name, id)          -> the book ids a person chose
+ *   getMyChoices(name, id)          -> the book ids a person chose, and the books lent to them now
+ *                                      ({bookIds, loans: [{bookId, title, date, dueDate}]})
  *   getBookCounts()                 -> {bookId: number of people}, no personal details
  *   submitReview(bookId, name, id, rating, text, cohort) -> save (or replace) a person's review
  *   getReviews()                    -> {bookId: [{rating, text, date, name, cohort}]}, no personal numbers
  *   getSettings()                   -> {settings: {showCovers}} - public site settings
- *   adminGetData(name, id, password)          -> ADMINS ONLY: {settings, choices: [{date, bookId, title, name, personalId, cohort, department}]}
+ *   getCatalog()                    -> {addedBooks: [books added by admins, like books.json],
+ *                                       availability: {bookId: {copies, onLoan, nextDue}}} - no names
+ *   adminGetData(name, id, password)          -> ADMINS ONLY: {settings, choices: [{date, bookId, title, name, personalId, cohort, department}],
+ *                                                addedBooks, loans: [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}], availability}
  *   adminSaveSettings(name, id, password, settings) -> ADMINS ONLY: save settings, returns {settings}
+ *   adminAddBook(name, id, password, book)    -> ADMINS ONLY: add a book ({title, author, subject, years, description, link, copies}), returns {book}
+ *   adminRemoveBook(name, id, password, bookId) -> ADMINS ONLY: remove a book an admin added
+ *   adminLend(name, id, password, loan)       -> ADMINS ONLY: lend a copy ({bookId, borrowerName, borrowerId, dueDate}), returns {loans, availability}
+ *   adminReturn(name, id, password, loanId)   -> ADMINS ONLY: mark a loan returned, returns {loans, availability}
+ *   adminSetCopies(name, id, password, bookId, copies) -> ADMINS ONLY: set a book's number of copies, returns {loans, availability}
  *   isDemoMode()                    -> true if no server is connected yet
  *
  * Every function returns a Promise of an object:
@@ -88,6 +97,36 @@ function adminSaveSettings(name, id, password, settings) {
   return postToServer({ action: "adminSettings", name, id, password, settings });
 }
 
+function getCatalog() {
+  if (isDemoMode()) return demoServer.catalog();
+  return getFromServer("catalog");
+}
+
+function adminAddBook(name, id, password, book) {
+  if (isDemoMode()) return demoServer.adminAddBook(name, id, password, book);
+  return postToServer({ action: "adminAddBook", name, id, password, book });
+}
+
+function adminRemoveBook(name, id, password, bookId) {
+  if (isDemoMode()) return demoServer.adminRemoveBook(name, id, password, bookId);
+  return postToServer({ action: "adminRemoveBook", name, id, password, bookId });
+}
+
+function adminLend(name, id, password, loan) {
+  if (isDemoMode()) return demoServer.adminLend(name, id, password, loan);
+  return postToServer({ action: "adminLend", name, id, password, ...loan });
+}
+
+function adminReturn(name, id, password, loanId) {
+  if (isDemoMode()) return demoServer.adminReturn(name, id, password, loanId);
+  return postToServer({ action: "adminReturn", name, id, password, loanId });
+}
+
+function adminSetCopies(name, id, password, bookId, copies) {
+  if (isDemoMode()) return demoServer.adminSetCopies(name, id, password, bookId, copies);
+  return postToServer({ action: "adminSetCopies", name, id, password, bookId, copies });
+}
+
 // ---------------------------------------------------------------------------
 // Talking to Google Apps Script
 // ---------------------------------------------------------------------------
@@ -131,6 +170,10 @@ const demoServer = (() => {
   const people = new Map(); // personal id -> {name, cohort, department, bookIds: Map(bookId -> date chosen)}
   const reviewers = new Map(); // personal id -> {name, byBook: Map(bookId -> review)}
   const settings = { showCovers: false };
+  const addedBooks = []; // books added in the control panel
+  const loans = [];      // [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}]
+  const copies = new Map(); // bookId -> number of copies (default 1)
+  let lastAddedId = 1000;
   const DEMO_ADMIN = { name: "מנהל הדגמה", id: "1234567", password: "admin" };
   const COHORTS = ['כ', 'כ"א', 'כ"ב', 'סגל'];
   const DEPARTMENTS = ["1", "2", "3"];
@@ -139,6 +182,31 @@ const demoServer = (() => {
   // Wait a little, like a real network request would.
   const answer = (result) => new Promise((resolve) => setTimeout(() => resolve(result), 300));
   const cleanName = (name) => String(name).replace(/\s+/g, " ").trim();
+  const isAdmin = (name, id, password) =>
+    cleanName(name) === DEMO_ADMIN.name && id === DEMO_ADMIN.id && password === DEMO_ADMIN.password;
+  const notAdmin = () => answer({ ok: false, error: "פרטי הכניסה שגויים, או שאין לך הרשאת מנהל." });
+  const todayText = () => new Date().toLocaleDateString("en-CA"); // yyyy-mm-dd, local time
+  const copiesOf = (bookId) => (copies.has(String(bookId)) ? copies.get(String(bookId)) : 1);
+  // The demo doesn't know books.json, so it trusts the title the page shows.
+  const titleOf = (bookId) => {
+    const book = typeof allBooks !== "undefined" && allBooks.find((b) => String(b.id) === String(bookId));
+    return book ? book.title : "";
+  };
+
+  function availability() {
+    const result = {};
+    for (const book of (typeof allBooks !== "undefined" ? allBooks : [])) {
+      result[book.id] = { copies: copiesOf(book.id), onLoan: 0, nextDue: "" };
+    }
+    for (const loan of loans) {
+      const entry = result[loan.bookId];
+      if (!entry || loan.returnedDate) continue;
+      entry.onLoan += 1;
+      if (!entry.nextDue || loan.dueDate < entry.nextDue) entry.nextDue = loan.dueDate;
+    }
+    return result;
+  }
+  const loansAnswer = () => answer({ ok: true, loans: loans.map((loan) => ({ ...loan })), availability: availability() });
 
   function checkPerson(name, id) {
     const person = people.get(id) || reviewers.get(id);
@@ -185,7 +253,10 @@ const demoServer = (() => {
       const error = checkPerson(name, id);
       if (error) return answer({ ok: false, error });
       const person = people.get(id);
-      return answer({ ok: true, bookIds: person ? [...person.bookIds.keys()] : [] });
+      const myLoans = loans
+        .filter((loan) => !loan.returnedDate && loan.personalId === id && loan.name === cleanName(name))
+        .map(({ bookId, title, date, dueDate }) => ({ bookId: Number(bookId), title, date, dueDate }));
+      return answer({ ok: true, bookIds: person ? [...person.bookIds.keys()] : [], loans: myLoans });
     },
     counts() {
       const counts = {};
@@ -225,9 +296,7 @@ const demoServer = (() => {
       return answer({ ok: true, settings: { ...settings } });
     },
     admin(name, id, password) {
-      if (cleanName(name) !== DEMO_ADMIN.name || id !== DEMO_ADMIN.id || password !== DEMO_ADMIN.password) {
-        return answer({ ok: false, error: "פרטי הכניסה שגויים, או שאין לך הרשאת מנהל." });
-      }
+      if (!isAdmin(name, id, password)) return notAdmin();
       const choices = [];
       for (const [personalId, person] of people) {
         for (const [bookId, date] of person.bookIds) {
@@ -236,13 +305,94 @@ const demoServer = (() => {
         }
       }
       choices.sort((a, b) => (a.date < b.date ? 1 : -1));
-      return answer({ ok: true, settings: { ...settings }, choices });
+      return answer({ ok: true, settings: { ...settings }, choices,
+        addedBooks: addedBooks.map((book) => ({ ...book })), loans: loans.map((loan) => ({ ...loan })), availability: availability() });
     },
     async adminSettings(name, id, password, newSettings) {
       const check = await this.admin(name, id, password);
       if (!check.ok) return check;
       if (typeof newSettings.showCovers === "boolean") settings.showCovers = newSettings.showCovers;
       return { ok: true, settings: { ...settings } };
+    },
+    catalog() {
+      return answer({ ok: true, addedBooks: addedBooks.map((book) => ({ ...book })), availability: availability() });
+    },
+    adminAddBook(name, id, password, input) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      const title = cleanName(input.title || "");
+      const subject = cleanName(input.subject || "");
+      const years = [...new Set((input.years || []).map(Number))].filter((y) => [1, 2, 3].includes(y)).sort();
+      const link = String(input.link || "").trim();
+      const count = Number(input.copies);
+      if (!title) return answer({ ok: false, error: "יש להזין את שם הספר." });
+      if (!subject) return answer({ ok: false, error: "יש להזין מקצוע." });
+      if (years.length === 0) return answer({ ok: false, error: "יש לסמן לפחות שנה אחת." });
+      if (link && !/^https?:\/\/\S+$/i.test(link)) return answer({ ok: false, error: "הקישור צריך להתחיל ב-https://" });
+      if (!Number.isInteger(count) || count < 0 || count > 99) {
+        return answer({ ok: false, error: "מספר העותקים צריך להיות מספר שלם בין 0 ל-99." });
+      }
+      if (typeof allBooks !== "undefined" && allBooks.some((b) => b.title.trim().toLowerCase() === title.toLowerCase())) {
+        return answer({ ok: false, error: "ספר בשם הזה כבר קיים ברשימה." });
+      }
+      lastAddedId += 1;
+      const book = { id: lastAddedId, title, author: cleanName(input.author || ""), subject, years,
+        description: String(input.description || "").trim(), link, cover: "", added: true };
+      addedBooks.push(book);
+      copies.set(String(book.id), count);
+      return answer({ ok: true, book: { ...book } });
+    },
+    adminRemoveBook(name, id, password, bookId) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      const index = addedBooks.findIndex((book) => book.id === Number(bookId));
+      if (index === -1) return answer({ ok: false, error: "את הספר הזה אפשר להסיר רק מקובץ האקסל (books.xlsx)." });
+      if (loans.some((loan) => loan.bookId === String(bookId) && !loan.returnedDate)) {
+        return answer({ ok: false, error: "יש עותק מושאל של הספר הזה. סמנו קודם שהוחזר." });
+      }
+      addedBooks.splice(index, 1);
+      return answer({ ok: true });
+    },
+    adminLend(name, id, password, { bookId, borrowerName, borrowerId, dueDate }) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      bookId = String(bookId);
+      const title = titleOf(bookId);
+      if (!title) return answer({ ok: false, error: "הספר לא נמצא ברשימה. רעננו את הדף ונסו שוב." });
+      borrowerName = cleanName(borrowerName || "");
+      if (borrowerName.split(" ").length < 2) return answer({ ok: false, error: "פרטי השואל: יש להזין שם פרטי ושם משפחה." });
+      if (!/^\d{7}$/.test(borrowerId)) return answer({ ok: false, error: "פרטי השואל: מספר אישי צריך להכיל בדיוק 7 ספרות." });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate || "")) return answer({ ok: false, error: "יש לבחור תאריך החזרה." });
+      if (dueDate < todayText()) return answer({ ok: false, error: "תאריך ההחזרה כבר עבר." });
+      const known = people.get(borrowerId) || reviewers.get(borrowerId);
+      if (known && known.name !== borrowerName) {
+        return answer({ ok: false, error: `המספר האישי הזה רשום באתר בשם "${known.name}". יש להקליד את השם כך.` });
+      }
+      const active = loans.filter((loan) => loan.bookId === bookId && !loan.returnedDate);
+      if (active.some((loan) => loan.personalId === borrowerId)) {
+        return answer({ ok: false, error: "עותק של הספר הזה כבר מושאל לאדם הזה." });
+      }
+      if (active.length >= copiesOf(bookId)) {
+        return answer({ ok: false, error: copiesOf(bookId) === 0
+          ? "לספרייה אין עותק של הספר הזה. אפשר לשנות את מספר העותקים."
+          : "כל העותקים של הספר הזה מושאלים כרגע." });
+      }
+      loans.push({ loanId: Math.random().toString(16).slice(2, 10), bookId, title, name: borrowerName,
+        personalId: borrowerId, date: todayText(), dueDate, returnedDate: "", lentBy: DEMO_ADMIN.name });
+      return loansAnswer();
+    },
+    adminReturn(name, id, password, loanId) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      const loan = loans.find((row) => row.loanId === loanId);
+      if (!loan) return answer({ ok: false, error: 'ההשאלה לא נמצאה. לחצו על "רענון" ונסו שוב.' });
+      if (!loan.returnedDate) loan.returnedDate = todayText();
+      return loansAnswer();
+    },
+    adminSetCopies(name, id, password, bookId, count) {
+      if (!isAdmin(name, id, password)) return notAdmin();
+      if (!titleOf(bookId)) return answer({ ok: false, error: "הספר לא נמצא ברשימה. רעננו את הדף ונסו שוב." });
+      if (!Number.isInteger(count) || count < 0 || count > 99) {
+        return answer({ ok: false, error: "מספר העותקים צריך להיות מספר שלם בין 0 ל-99." });
+      }
+      copies.set(String(bookId), count);
+      return loansAnswer();
     },
   };
 })();

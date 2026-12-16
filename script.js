@@ -4,8 +4,12 @@
  *
  * Talking to the server happens ONLY through api.js:
  *   submitChoice, removeChoice, getMyChoices, getBookCounts,
- *   submitReview, getReviews, getSettings, adminGetData, adminSaveSettings,
- *   isDemoMode
+ *   submitReview, getReviews, getSettings, getCatalog, adminGetData,
+ *   adminSaveSettings, adminAddBook, adminRemoveBook, adminLend, adminReturn,
+ *   adminSetCopies, isDemoMode
+ *
+ * The books come from books.json, plus the books admins added in the control
+ * panel (from getCatalog). Those have `added: true` and ids from 1001.
  *
  * PRIVACY: names and personal numbers are read from the form, sent to api.js
  * and then cleared. They are never printed to the console, shown on the page
@@ -23,6 +27,7 @@ const BOOKS_FILE = "books.json";
 const YEAR_LABELS = { 1: "שנה א'", 2: "שנה ב'", 3: "שנה ג'" };
 const MAX_PERSON_ICONS = 5; // how many little person icons to show on a card
 const MAX_STARS = 5;
+const LOAN_DAYS = 14;         // the default loan length in the control panel
 
 // Compares Hebrew (and English) text the way a Hebrew reader expects.
 const hebrewCollator = new Intl.Collator("he", { sensitivity: "base", numeric: true });
@@ -34,6 +39,8 @@ let bookReviews = {};   // {bookId: [{rating, text, date, name, cohort}], newest
 let reviewsLoaded = false; // false until the reviews arrive from the server
 let reviewBook = null;  // the book whose reviews pop-up is open
 let showCovers = false; // admins turn covers on or off in the control panel
+let bookAvailability = {};      // {bookId: {copies, onLoan, nextDue}} - physical copies, no names
+let availabilityLoaded = false; // false until it arrives from the server
 
 // Shortcut for finding elements by id.
 const $ = (id) => document.getElementById(id);
@@ -63,6 +70,7 @@ async function init() {
   renderBooks();
   refreshCounts();
   refreshReviews();
+  refreshCatalog();
 }
 
 /** Downloads books.json and returns the list of books. */
@@ -105,13 +113,19 @@ function getYearCheckboxes() {
   return document.querySelectorAll("#year-filter input[type=checkbox]");
 }
 
-/** Adds one <option> per subject, sorted alphabetically. */
+/**
+ * Fills the subject filter with one <option> per subject, sorted alphabetically,
+ * keeping the chosen one. Also fills the subject suggestions in "add a book".
+ */
 function fillSubjectOptions(books) {
   const subjects = [...new Set(books.map((book) => book.subject).filter(Boolean))];
   subjects.sort(hebrewCollator.compare);
-  for (const subject of subjects) {
-    $("subject-filter").append(new Option(subject, subject));
-  }
+  const select = $("subject-filter");
+  const chosen = select.value;
+  select.replaceChildren(new Option("כל המקצועות", "all"),
+    ...subjects.map((subject) => new Option(subject, subject)));
+  select.value = subjects.includes(chosen) ? chosen : "all";
+  $("subject-options").replaceChildren(...subjects.map((subject) => new Option(subject)));
 }
 
 /** Returns the year numbers whose checkbox is checked, e.g. [1, 3]. */
@@ -186,6 +200,7 @@ function createBookCard(book) {
   fillYears(find(".book-years"), book.years);
   fillLink(find(".book-link"), book.link);
   fillLink(find(".book-link-en"), book.link_en);
+  fillAvailability(find(".book-availability"), book.id);
   fillCover(find(".book-cover"), book, card);
   fillCount(find(".book-count"), bookCounts[book.id] || 0);
   fillRating(find(".book-rating"), book.id);
@@ -257,6 +272,69 @@ async function refreshCounts() {
   for (const card of document.querySelectorAll(".book-card")) {
     fillCount(card.querySelector(".book-count"), bookCounts[card.dataset.bookId] || 0);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Books added by admins, and physical copies for lending
+// ---------------------------------------------------------------------------
+
+/** Downloads the books admins added and which books can be borrowed now. */
+async function refreshCatalog() {
+  const result = await getCatalog();
+  if (!result.ok) return; // the books from books.json still show without it
+  mergeAddedBooks(result.addedBooks || []);
+  applyAvailability(result.availability);
+}
+
+/** Keeps the books from books.json and puts the server's list of added books after them. */
+function mergeAddedBooks(addedBooks) {
+  const fromFile = allBooks.filter((book) => !book.added);
+  const fileIds = new Set(fromFile.map((book) => book.id));
+  allBooks = fromFile.concat(addedBooks
+    .filter((book) => !fileIds.has(book.id))
+    .map((book) => ({ ...book, added: true })));
+  fillSubjectOptions(allBooks);
+  renderBooks();
+}
+
+/** Uses new availability numbers and updates the cards. */
+function applyAvailability(availability) {
+  if (!availability) return;
+  bookAvailability = availability;
+  availabilityLoaded = true;
+  for (const card of document.querySelectorAll(".book-card")) {
+    fillAvailability(card.querySelector(".book-availability"), card.dataset.bookId);
+  }
+}
+
+/** "זמין להשאלה" or "מושאל כרגע", on a card. Nothing for books with no physical copy. */
+function fillAvailability(element, bookId) {
+  element.className = "book-availability";
+  element.textContent = "";
+  const info = availabilityLoaded && bookAvailability[bookId];
+  if (!info || !info.copies) return;
+  const free = info.copies - info.onLoan;
+  if (free > 0) {
+    element.classList.add("is-available");
+    element.textContent = info.copies > 1
+      ? `זמין להשאלה בספרייה (${free} מתוך ${info.copies} עותקים)`
+      : "זמין להשאלה בספרייה";
+  } else {
+    element.classList.add("is-out");
+    element.textContent = "מושאל כרגע" + (info.nextDue ? ` · אמור לחזור עד ${formatDay(info.nextDue)}` : "");
+  }
+}
+
+/** "2026-12-31" -> "31.12.2026". Other text (typed by hand in the sheet) stays as it is. */
+function formatDay(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
+  return match ? `${Number(match[3])}.${Number(match[2])}.${match[1]}` : String(text || "");
+}
+
+/** A date as "yyyy-mm-dd" in the browser's time zone (the same form the server saves). */
+function dayText(date) {
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -667,6 +745,30 @@ async function handleMineSubmit(event) {
   $("mine-form").hidden = true;
   $("mine-results").hidden = false;
   showMyBooks(result.bookIds || []);
+  showMyLoans(result.loans || []);
+}
+
+/** Lists the books lent to this person now, with the return date. */
+function showMyLoans(loans) {
+  const today = dayText(new Date());
+  $("mine-loans").replaceChildren(...loans.map((loan) => {
+    const book = allBooks.find((b) => b.id === Number(loan.bookId));
+    const item = document.createElement("li");
+    const title = document.createElement("span");
+    title.dir = "auto";
+    title.textContent = book ? book.title : loan.title;
+    const due = document.createElement("span");
+    due.className = "loan-due";
+    if (loan.dueDate && loan.dueDate < today) {
+      due.classList.add("is-late");
+      due.textContent = `היה צריך לחזור עד ${formatDay(loan.dueDate)}`;
+    } else {
+      due.textContent = loan.dueDate ? `להחזיר עד ${formatDay(loan.dueDate)}` : "";
+    }
+    item.append(title, due);
+    return item;
+  }));
+  $("mine-loans-section").hidden = loans.length === 0;
 }
 
 /** Draws the list of chosen books, each with a "remove" button. */
@@ -717,6 +819,8 @@ function resetMineDialog() {
   }
   showFormError($("mine-error"), "");
   $("mine-list").replaceChildren();
+  $("mine-loans").replaceChildren();
+  $("mine-loans-section").hidden = true;
   $("mine-form").hidden = false;
   $("mine-results").hidden = true;
 }
@@ -729,6 +833,7 @@ function resetMineDialog() {
 // can save settings and refresh. Erased when the pop-up closes.
 let adminIdentity = null;
 let adminChoices = []; // every choice, from the server
+let adminLoans = [];   // every loan, from the server
 
 function setUpAdminDialog() {
   const dialog = $("admin-dialog");
@@ -747,6 +852,11 @@ function setUpAdminDialog() {
   $("admin-refresh").addEventListener("click", handleAdminRefresh);
   $("admin-search").addEventListener("input", renderAdminChoices);
   $("admin-group").addEventListener("change", renderAdminChoices);
+  for (const tab of document.querySelectorAll(".admin-tab")) {
+    tab.addEventListener("click", () => showAdminTab(tab.dataset.tab));
+  }
+  setUpLending();
+  setUpAddBook();
   dialog.addEventListener("close", () => { if (!dialog.open) resetAdminDialog(); });
 }
 
@@ -778,15 +888,30 @@ async function handleAdminLogin(event) {
   $("admin-form").reset();
   $("admin-form").hidden = true;
   $("admin-panel").hidden = false;
+  showAdminTab("choices");
+  resetLendForm();
   showAdminData(result);
   $("admin-heading").focus();
 }
 
-/** Fills the panel with the settings and choices from the server. */
+/** Fills the panel with the settings, choices, books and loans from the server. */
 function showAdminData(result) {
   $("admin-show-covers").checked = Boolean(result.settings && result.settings.showCovers);
+  if (result.addedBooks) mergeAddedBooks(result.addedBooks);
   adminChoices = result.choices || [];
   renderAdminChoices();
+  renderAddedBooks();
+  applyAdminLoans(result);
+}
+
+/** Shows one tab of the control panel and hides the others. */
+function showAdminTab(name) {
+  for (const tab of document.querySelectorAll(".admin-tab")) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.tab === name));
+  }
+  for (const panel of document.querySelectorAll("[data-tab-panel]")) {
+    panel.hidden = panel.dataset.tabPanel !== name;
+  }
 }
 
 async function handleAdminSaveSettings() {
@@ -866,6 +991,7 @@ function renderAdminChoices() {
           ? adminBookTitle(choice)
           : [`${choice.name} (${choice.personalId})`, profileLabel(choice)].filter(Boolean).join(" · "),
         date: choice.date,
+        choice,
       })),
     };
   });
@@ -911,7 +1037,20 @@ function createAdminGroup(section) {
     date.className = "review-date";
     const parsed = new Date(line.date);
     date.textContent = isNaN(parsed) ? "" : parsed.toLocaleDateString("he-IL");
-    item.append(text, date);
+    const end = document.createElement("span");
+    end.className = "admin-line-end";
+    end.append(date);
+    // A shortcut: lend this book to this person (only for books still on the list).
+    if (allBooks.some((book) => book.id === Number(line.choice.bookId))) {
+      const lend = document.createElement("button");
+      lend.type = "button";
+      lend.className = "btn btn-secondary btn-tiny";
+      lend.textContent = "השאלה";
+      lend.setAttribute("aria-label", `השאלת ${adminBookTitle(line.choice)} ל${line.choice.name}`);
+      lend.addEventListener("click", () => startLendFromChoice(line.choice));
+      end.append(lend);
+    }
+    item.append(text, end);
     list.append(item);
   }
   group.append(list);
@@ -922,6 +1061,14 @@ function createAdminGroup(section) {
 function resetAdminDialog() {
   adminIdentity = null;
   adminChoices = [];
+  adminLoans = [];
+  resetLendForm();
+  resetAddBookForm();
+  $("loans-search").value = "";
+  $("loans-filter").value = "active";
+  $("loans-list").replaceChildren();
+  $("added-books-list").replaceChildren();
+  showAdminTab("choices");
   $("admin-form").reset();
   for (const field of ["name", "id", "password"]) {
     showFieldError($(`admin-${field}`), $(`admin-${field}-error`), "");
@@ -935,4 +1082,371 @@ function resetAdminDialog() {
   $("admin-empty").hidden = true;
   $("admin-form").hidden = false;
   $("admin-panel").hidden = true;
+}
+
+// ---------------------------------------------------------------------------
+// Control panel: lending physical copies
+// ---------------------------------------------------------------------------
+
+function setUpLending() {
+  clearErrorWhileTyping("lend");
+  $("lend-form").addEventListener("submit", handleLend);
+  $("lend-book").addEventListener("change", () => {
+    showFieldError($("lend-book"), $("lend-book-error"), "");
+    showLendBookStatus();
+  });
+  $("lend-due").addEventListener("input", () => showFieldError($("lend-due"), $("lend-due-error"), ""));
+  $("lend-save-copies").addEventListener("click", handleSaveCopies);
+  $("loans-search").addEventListener("input", renderLoans);
+  $("loans-filter").addEventListener("change", renderLoans);
+}
+
+/** Uses the loans and copy numbers from the server, in the panel and on the cards. */
+function applyAdminLoans(result) {
+  adminLoans = result.loans || [];
+  applyAvailability(result.availability);
+  fillLendBookOptions();
+  renderLoans();
+}
+
+/** The availability of one book, or the default (one copy, none lent) if it's unknown. */
+function availabilityOf(bookId) {
+  return bookAvailability[bookId] || { copies: 1, onLoan: 0, nextDue: "" };
+}
+
+/** One <option> per book, by title, showing whether a copy is free. Keeps the chosen book. */
+function fillLendBookOptions() {
+  const select = $("lend-book");
+  const chosen = select.value;
+  const books = [...allBooks].sort(compareByName);
+  select.replaceChildren(new Option("בחירת ספר", ""), ...books.map((book) => {
+    const info = availabilityOf(book.id);
+    const free = info.copies - info.onLoan;
+    const note = info.copies === 0 ? " (אין עותק)" : free > 0 ? "" : " (כל העותקים מושאלים)";
+    return new Option(book.title + note, String(book.id));
+  }));
+  select.value = books.some((book) => String(book.id) === chosen) ? chosen : "";
+  showLendBookStatus();
+}
+
+/** "1 מתוך 2 עותקים פנויים" under the chosen book, and its number of copies. */
+function showLendBookStatus() {
+  const bookId = $("lend-book").value;
+  $("lend-copies").closest(".copies-row").hidden = !bookId;
+  if (!bookId) return;
+  const info = availabilityOf(bookId);
+  const free = Math.max(0, info.copies - info.onLoan);
+  $("lend-book-status").textContent = info.copies === 0
+    ? "לספרייה אין עותק של הספר הזה."
+    : `${free} מתוך ${info.copies} ${info.copies === 1 ? "עותק פנוי" : "עותקים פנויים"}`;
+  $("lend-copies").value = info.copies;
+}
+
+/** Empties the lend form, with the return date LOAN_DAYS from today. */
+function resetLendForm() {
+  $("lend-form").reset();
+  for (const field of ["book", "name", "id", "due"]) {
+    showFieldError($(`lend-${field}`), $(`lend-${field}-error`), "");
+  }
+  showFormError($("lend-error"), "");
+  $("lend-status").textContent = "";
+  setDefaultDueDate();
+  showLendBookStatus();
+}
+
+function setDefaultDueDate() {
+  const due = new Date();
+  due.setDate(due.getDate() + LOAN_DAYS);
+  $("lend-due").min = dayText(new Date());
+  $("lend-due").value = dayText(due);
+}
+
+/** From "מה כל אחד בחר": fills the lend form with this choice. */
+function startLendFromChoice(choice) {
+  resetLendForm();
+  showAdminTab("loans");
+  $("lend-book").value = String(choice.bookId);
+  $("lend-name").value = choice.name;
+  $("lend-id").value = choice.personalId;
+  showLendBookStatus();
+  $("lend-due").focus();
+}
+
+async function handleLend(event) {
+  event.preventDefault();
+  if (!adminIdentity) return;
+  showFormError($("lend-error"), "");
+  $("lend-status").textContent = "";
+  const bookOk = showFieldError($("lend-book"), $("lend-book-error"), $("lend-book").value ? "" : "יש לבחור ספר.");
+  const identityOk = validateIdentityFields("lend");
+  const dueOk = showFieldError($("lend-due"), $("lend-due-error"), $("lend-due").value ? "" : "יש לבחור תאריך החזרה.");
+  if (!bookOk) $("lend-book").focus();
+  else if (identityOk && !dueOk) $("lend-due").focus();
+  if (!bookOk || !identityOk || !dueOk) return;
+
+  const borrowerName = cleanName($("lend-name").value);
+  const button = $("lend-submit");
+  setBusy(button, true, "שומר…");
+  const result = await adminLend(adminIdentity.name, adminIdentity.id, adminIdentity.password, {
+    bookId: Number($("lend-book").value),
+    borrowerName,
+    borrowerId: cleanPersonalId($("lend-id").value),
+    dueDate: $("lend-due").value,
+  });
+  setBusy(button, false);
+  if (!result.ok) {
+    showFormError($("lend-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  const title = $("lend-book").selectedOptions[0].textContent;
+  applyAdminLoans(result);
+  resetLendForm();
+  $("lend-status").textContent = `"${title}" הושאל ל${borrowerName}.`;
+}
+
+async function handleSaveCopies() {
+  if (!adminIdentity) return;
+  const bookId = $("lend-book").value;
+  const copies = Number($("lend-copies").value);
+  showFormError($("lend-error"), "");
+  $("lend-status").textContent = "";
+  if ($("lend-copies").value === "" || !Number.isInteger(copies) || copies < 0 || copies > 99) {
+    showFormError($("lend-error"), "מספר העותקים צריך להיות מספר שלם בין 0 ל-99.");
+    $("lend-copies").focus();
+    return;
+  }
+  const button = $("lend-save-copies");
+  setBusy(button, true, "שומר…");
+  const result = await adminSetCopies(adminIdentity.name, adminIdentity.id, adminIdentity.password,
+    Number(bookId), copies);
+  setBusy(button, false);
+  if (!result.ok) {
+    showFormError($("lend-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  applyAdminLoans(result);
+  $("lend-status").textContent = "מספר העותקים עודכן.";
+}
+
+function isOverdue(loan, today) {
+  return !loan.returnedDate && Boolean(loan.dueDate) && loan.dueDate < today;
+}
+
+/** Draws the loans, filtered by the menu and the search box. */
+function renderLoans() {
+  const today = dayText(new Date());
+  const filter = $("loans-filter").value;
+  const search = $("loans-search").value.trim().toLowerCase();
+  const active = adminLoans.filter((loan) => !loan.returnedDate);
+  const overdue = active.filter((loan) => isOverdue(loan, today));
+
+  $("loans-summary").textContent = adminLoans.length === 0 ? "" :
+    `${active.length === 1 ? "ספר אחד מושאל" : `${active.length} ספרים מושאלים`} כרגע` +
+    (overdue.length ? `, מתוכם ${overdue.length} באיחור.` : ".");
+
+  const shown = adminLoans
+    .filter((loan) =>
+      filter === "all" ||
+      (filter === "active" && !loan.returnedDate) ||
+      (filter === "overdue" && isOverdue(loan, today)) ||
+      (filter === "returned" && loan.returnedDate))
+    .filter((loan) => !search ||
+      [loan.name, loan.personalId, loanTitle(loan)].some((text) => String(text).toLowerCase().includes(search)))
+    // Books that are out: the one due first on top. Returned books: the newest on top.
+    .sort((a, b) => {
+      if (!a.returnedDate !== !b.returnedDate) return a.returnedDate ? 1 : -1;
+      if (!a.returnedDate) return (a.dueDate || "9").localeCompare(b.dueDate || "9");
+      return b.date.localeCompare(a.date);
+    });
+
+  $("loans-list").replaceChildren(...shown.map((loan) => createLoanItem(loan, today)));
+  const emptyText = { active: "אין ספרים מושאלים כרגע.", overdue: "אין השאלות באיחור.",
+    returned: "עדיין לא הוחזרו ספרים.", all: "עדיין אין השאלות." };
+  $("loans-empty").textContent = adminLoans.length === 0 ? "עדיין אין השאלות."
+    : search ? "לא נמצאו השאלות שמתאימות לחיפוש." : emptyText[filter];
+  $("loans-empty").hidden = shown.length > 0;
+}
+
+/** The book's current title, or the title saved with the loan. */
+function loanTitle(loan) {
+  const book = allBooks.find((b) => b.id === Number(loan.bookId));
+  return book ? book.title : loan.title;
+}
+
+function createLoanItem(loan, today) {
+  const item = document.createElement("li");
+  item.className = "loan-item";
+  const late = isOverdue(loan, today);
+  if (late) item.classList.add("is-late");
+  if (loan.returnedDate) item.classList.add("is-returned");
+
+  const main = document.createElement("div");
+  const title = document.createElement("strong");
+  title.dir = "auto";
+  title.textContent = loanTitle(loan);
+  const who = document.createElement("p");
+  who.className = "loan-line";
+  who.textContent = `${loan.name} (${loan.personalId})`;
+  const dates = document.createElement("p");
+  dates.className = "loan-line loan-dates";
+  const parts = [`הושאל ב-${formatDay(loan.date)}`];
+  if (loan.returnedDate) parts.push(`הוחזר ב-${formatDay(loan.returnedDate)}`);
+  else if (loan.dueDate) parts.push(`${late ? "היה צריך לחזור עד" : "להחזיר עד"} ${formatDay(loan.dueDate)}`);
+  dates.textContent = parts.join(" · ");
+  main.append(title, who, dates);
+  item.append(main);
+
+  if (!loan.returnedDate) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-small";
+    button.textContent = "הוחזר";
+    button.setAttribute("aria-label", `${loanTitle(loan)} הוחזר על ידי ${loan.name}`);
+    button.addEventListener("click", () => handleReturn(loan.loanId, button));
+    item.append(button);
+  }
+  return item;
+}
+
+async function handleReturn(loanId, button) {
+  if (!adminIdentity) return;
+  showFormError($("admin-panel-error"), "");
+  setBusy(button, true, "שומר…");
+  const result = await adminReturn(adminIdentity.name, adminIdentity.id, adminIdentity.password, loanId);
+  if (!result.ok) {
+    setBusy(button, false);
+    showFormError($("admin-panel-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  applyAdminLoans(result);
+}
+
+// ---------------------------------------------------------------------------
+// Control panel: adding books
+// ---------------------------------------------------------------------------
+
+const ADD_BOOK_FIELDS = ["title", "subject", "years", "link", "copies"];
+
+function setUpAddBook() {
+  $("add-book-form").addEventListener("submit", handleAddBook);
+  $("add-book-form").addEventListener("input", (event) => {
+    const field = event.target.name === "add-years" ? "years" : event.target.id.replace("add-", "");
+    if (ADD_BOOK_FIELDS.includes(field)) clearAddBookError(field);
+    $("add-book-status").textContent = "";
+  });
+}
+
+/** The input of a field in "add a book" (for the years: the first checkbox). */
+function addBookInput(field) {
+  return field === "years" ? document.querySelector("input[name=add-years]") : $(`add-${field}`);
+}
+
+function clearAddBookError(field) {
+  showFieldError(addBookInput(field), $(`add-${field}-error`), "");
+}
+
+function resetAddBookForm() {
+  $("add-book-form").reset();
+  ADD_BOOK_FIELDS.forEach(clearAddBookError);
+  showFormError($("add-book-error"), "");
+  $("add-book-status").textContent = "";
+}
+
+/** Checks the "add a book" form. Returns the book to send, or null (and shows the errors). */
+function readAddBookForm() {
+  const title = cleanName($("add-title").value);
+  const subject = cleanName($("add-subject").value);
+  const years = [...document.querySelectorAll("input[name=add-years]:checked")].map((box) => Number(box.value));
+  const link = $("add-link").value.trim();
+  const copiesText = $("add-copies").value;
+  const copies = Number(copiesText);
+  const duplicate = allBooks.some((book) => book.title.trim().toLowerCase() === title.toLowerCase());
+
+  const errors = {
+    title: !title ? "יש להזין את שם הספר." : duplicate ? "ספר בשם הזה כבר קיים ברשימה." : "",
+    subject: subject ? "" : "יש להזין מקצוע.",
+    years: years.length ? "" : "יש לסמן לפחות שנה אחת.",
+    link: !link || /^https?:\/\/\S+$/i.test(link) ? "" : "הקישור צריך להתחיל ב-https://",
+    copies: copiesText !== "" && Number.isInteger(copies) && copies >= 0 && copies <= 99
+      ? "" : "מספר שלם בין 0 ל-99.",
+  };
+  for (const field of ADD_BOOK_FIELDS) {
+    showFieldError(addBookInput(field), $(`add-${field}-error`), errors[field]);
+  }
+  const firstWrong = ADD_BOOK_FIELDS.find((field) => errors[field]);
+  if (firstWrong) {
+    addBookInput(firstWrong).focus();
+    return null;
+  }
+  return {
+    title, subject, years, link, copies,
+    author: cleanName($("add-author").value),
+    description: $("add-description").value.trim(),
+  };
+}
+
+async function handleAddBook(event) {
+  event.preventDefault();
+  if (!adminIdentity) return;
+  showFormError($("add-book-error"), "");
+  $("add-book-status").textContent = "";
+  const book = readAddBookForm();
+  if (!book) return;
+
+  const button = $("add-book-submit");
+  setBusy(button, true, "שומר…");
+  const result = await adminAddBook(adminIdentity.name, adminIdentity.id, adminIdentity.password, book);
+  setBusy(button, false);
+  if (!result.ok) {
+    showFormError($("add-book-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  allBooks.push({ ...result.book, added: true });
+  bookAvailability[result.book.id] = { copies: book.copies, onLoan: 0, nextDue: "" };
+  fillSubjectOptions(allBooks);
+  renderBooks();
+  renderAddedBooks();
+  fillLendBookOptions();
+  resetAddBookForm();
+  $("add-book-status").textContent = `"${result.book.title}" נוסף לאתר.`;
+  $("add-title").focus();
+}
+
+/** Lists the books admins added, each with a "remove" button. */
+function renderAddedBooks() {
+  const books = allBooks.filter((book) => book.added).sort(compareByName);
+  $("added-books-list").replaceChildren(...books.map((book) => {
+    const item = document.createElement("li");
+    const title = document.createElement("span");
+    title.dir = "auto";
+    title.textContent = book.author ? `${book.title} · ${book.author}` : book.title;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-danger btn-small";
+    button.textContent = "הסרה";
+    button.setAttribute("aria-label", `הסרת ${book.title}`);
+    button.addEventListener("click", () => handleRemoveBook(book, button));
+    item.append(title, button);
+    return item;
+  }));
+  $("added-books-empty").hidden = books.length > 0;
+}
+
+async function handleRemoveBook(book, button) {
+  if (!adminIdentity) return;
+  if (!confirm(`להסיר את "${book.title}" מהאתר? בחירות וביקורות שכבר נשמרו עליו יישארו בגיליון.`)) return;
+  showFormError($("add-book-error"), "");
+  setBusy(button, true, "מסיר…");
+  const result = await adminRemoveBook(adminIdentity.name, adminIdentity.id, adminIdentity.password, book.id);
+  if (!result.ok) {
+    setBusy(button, false);
+    showFormError($("add-book-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  allBooks = allBooks.filter((b) => b.id !== book.id);
+  fillSubjectOptions(allBooks);
+  renderBooks();
+  renderAddedBooks();
+  fillLendBookOptions();
+  renderAdminChoices();
 }

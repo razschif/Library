@@ -268,6 +268,14 @@ select {
   font-weight: 600;
 }
 
+/* Physical copies: green when a copy is free, gold when all are lent */
+.book-availability { margin: 0 0 12px; font-size: 0.9rem; font-weight: 600; }
+.book-availability:empty { display: none; }
+.book-availability::before { content: "●"; margin-inline-end: 6px; }
+.book-availability.is-available { color: var(--success); }
+.book-availability.is-out { color: #8A5A12; }
+.book-availability.is-out::before { color: var(--gold); }
+
 .book-rating-row {
   display: flex;
   align-items: center;
@@ -484,8 +492,6 @@ select {
 .admin-save-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
 .admin-status { color: var(--success); font-weight: 600; font-size: 0.9rem; }
 
-.admin-choices-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.admin-choices-top .admin-section-title { margin: 0; }
 #admin-summary { margin: 6px 0 10px; }
 
 .admin-tools { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 12px; }
@@ -512,6 +518,93 @@ select {
   padding: 3px 0;
   overflow-wrap: anywhere;
 }
+
+/* Control panel tabs */
+.admin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.admin-tab {
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.admin-tab:hover { color: var(--teal); background: var(--teal-light); }
+.admin-tab[aria-pressed="true"] { background: var(--teal); color: #fff; }
+.admin-tab:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+.admin-subsection { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+.btn-tiny { padding: 0 8px; font-size: 0.8rem; border-width: 1px; }
+.admin-line-end { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+/* Two fields side by side on wide screens */
+.field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+
+.years-field { border: 0; padding: 0; margin-inline: 0; }
+.years-field legend { padding: 0; }
+.years-field .year-options { font-weight: 400; }
+
+.field input[type="date"],
+.field input[type="number"] { max-width: 220px; }
+.field input[type="url"] { text-align: left; letter-spacing: normal; }
+
+.copies-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin: -6px 0 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--teal-light);
+}
+.copies-status { flex: 1 1 160px; align-self: center; font-weight: 600; color: var(--teal); }
+.copies-edit { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.copies-edit input {
+  font: inherit;
+  width: 4.5em;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The list of loans */
+.loans-list { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; }
+
+.loan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--border);
+  border-inline-start: 4px solid transparent;
+  overflow-wrap: anywhere;
+}
+.loan-item.is-late { border-inline-start-color: var(--error); background: #FFF8F8; }
+.loan-item.is-returned { color: var(--muted); }
+.loan-line { margin: 0; font-size: 0.9rem; }
+.loan-dates { color: var(--muted); }
+.loan-item.is-late .loan-dates { color: var(--error); font-weight: 600; }
+
+.loan-due { color: var(--muted); font-size: 0.9rem; flex-shrink: 0; }
+.loan-due.is-late { color: var(--error); font-weight: 600; }
+
+.hint.small { font-size: 0.85rem; margin-top: 12px; }
 
 /* ===== Phones ===== */
 

@@ -35,6 +35,9 @@ EXCEL_FILE = HERE / "books.xlsx"
 JSON_FILE = HERE / "books.json"
 ID_REGISTRY_FILE = HERE / "book-ids.json"  # every id ever used (see load_id_registry)
 SERVER_BOOKS_FILE = HERE / "apps-script" / "Books.gs"
+# Books that admins add on the site get ids from this number up (see Code.gs),
+# so ids from this file must stay below it.
+SITE_BOOK_FIRST_ID = 1001
 BOOKS_FOLDER = "Books"     # folder with the digital copies (PDF / EPUB)
 COVERS_FOLDER = "covers"   # folder with optional cover pictures
 
@@ -270,6 +273,10 @@ def assign_ids(books):
             next_id += 1
         used.add(book["id"])
         registry[book["id"]] = book["title"]
+    if next_id > SITE_BOOK_FIRST_ID:
+        sys.exit(f"ERROR: book ids reached {SITE_BOOK_FIRST_ID}, where the ids of books added "
+                 f"on the site start. Raise ADDED_BOOK_FIRST_ID in Code.gs and "
+                 f"SITE_BOOK_FIRST_ID here before adding more books.")
     write_id_registry(registry)
 
 

@@ -12,8 +12,19 @@
  *   POST {action: "remove", ...} -> remove a book from a person's choices
  *   POST {action: "mine", ...}   -> list the book ids a person chose
  *   GET  ...?action=settings     -> the site settings (for now: show book covers or not)
- *   POST {action: "admin", ...}         -> ADMINS ONLY: every choice, with names and personal numbers
+ *   GET  ...?action=catalog      -> books added by admins, and how many copies of each book are free
+ *   POST {action: "admin", ...}         -> ADMINS ONLY: every choice and loan, with names and personal numbers
  *   POST {action: "adminSettings", ...} -> ADMINS ONLY: change the site settings
+ *   POST {action: "adminAddBook", ...}    -> ADMINS ONLY: add a book to the site
+ *   POST {action: "adminRemoveBook", ...} -> ADMINS ONLY: remove a book that an admin added
+ *   POST {action: "adminLend", ...}       -> ADMINS ONLY: lend a copy of a book to someone
+ *   POST {action: "adminReturn", ...}     -> ADMINS ONLY: mark a loan as returned
+ *   POST {action: "adminSetCopies", ...}  -> ADMINS ONLY: set how many copies of a book the library has
+ *
+ * Books come from two places: Books.gs (made by convert.py from books.xlsx)
+ * and the "ספרים שנוספו" tab (books admins added on the site, ids from 1001).
+ * Loans are saved in the "השאלות" tab and copy counts in the "עותקים" tab.
+ * All three tabs can also be read and edited by hand in the sheet.
  *
  * Admins are listed in the sheet tab "מנהלים" (full name, personal number,
  * password). Run setUpAdminTabs() once from the editor to create it.
@@ -73,6 +84,25 @@ var SETTINGS_SHEET_NAME = 'הגדרות';
 var SETTINGS_HEADERS = ['הגדרה', 'ערך'];
 var SETTING_SHOW_COVERS = 'הצגת כריכות';
 
+// Books that admins add on the site. Their ids start above ADDED_BOOK_FIRST_ID,
+// far from the ids convert.py gives, so the two lists never share an id.
+var ADDED_BOOKS_SHEET_NAME = 'ספרים שנוספו';
+var ADDED_BOOK_HEADERS = ['מספר ספר', 'שם הספר', 'מחבר', 'מקצוע', 'שנים', 'תקציר', 'קישור', 'נוסף בתאריך', 'נוסף על ידי'];
+var ADDED_BOOK_FIRST_ID = 1001;
+var LAST_ADDED_ID_PROPERTY = 'lastAddedBookId'; // remembers ids of deleted books, so they are never reused
+
+// Loans of physical copies. A loan is active until "הוחזר בתאריך" is filled in
+// (on the site, or by typing anything in that cell in the sheet).
+var LOANS_SHEET_NAME = 'השאלות';
+var LOAN_HEADERS = ['מזהה', 'מספר ספר', 'שם הספר', 'שם מלא', 'מספר אישי', 'תאריך השאלה', 'להחזיר עד', 'הוחזר בתאריך', 'הושאל על ידי'];
+
+// How many physical copies of each book the library has. A book with no row
+// here has DEFAULT_COPIES copies. 0 = no physical copy (nothing to lend).
+var COPIES_SHEET_NAME = 'עותקים';
+var COPIES_HEADERS = ['מספר ספר', 'שם הספר', 'עותקים'];
+var DEFAULT_COPIES = 1;
+var MAX_COPIES = 99;
+
 // ---------------------------------------------------------------------------
 // Entry points (Google calls these automatically)
 // ---------------------------------------------------------------------------
@@ -88,6 +118,9 @@ function doGet(e) {
   }
   if (action === 'settings') {
     return jsonResponse({ ok: true, settings: readSettings() });
+  }
+  if (action === 'catalog') {
+    return jsonResponse({ ok: true, addedBooks: readAddedBooks(), availability: getAvailability() });
   }
   return jsonResponse({ ok: false, error: 'בקשה לא מוכרת.' });
 }
@@ -110,15 +143,10 @@ function doPost(e) {
     return jsonResponse({ ok: false, error: detailsError });
   }
 
-  if (request.action === 'admin' || request.action === 'adminSettings') {
+  if (String(request.action).indexOf('admin') === 0) {
     var adminError = checkAdmin(name, personalId, request.password);
     if (adminError) return jsonResponse({ ok: false, error: adminError });
-    if (request.action === 'adminSettings') {
-      return jsonResponse(withLock(function () {
-        return saveSettings(request.settings || {});
-      }));
-    }
-    return jsonResponse({ ok: true, settings: readSettings(), choices: getAllChoicesForAdmin() });
+    return jsonResponse(handleAdminAction(request, name));
   }
 
   if (request.action === 'mine') {
@@ -126,7 +154,7 @@ function doPost(e) {
   }
   if (request.action === 'add' || request.action === 'remove' || request.action === 'review') {
     var bookId = String(request.bookId);
-    if (!BOOK_TITLES.hasOwnProperty(bookId)) {
+    if (!bookTitle(bookId)) {
       return jsonResponse({ ok: false, error: 'הספר לא נמצא ברשימה. רעננו את הדף ונסו שוב.' });
     }
     if (request.action === 'review') {
@@ -191,7 +219,7 @@ function saveChoice(bookId, name, personalId, cohort, department) {
   var newRow = nextFreeRow(sheet, 1);
   var range = sheet.getRange(newRow, 1, 1, HEADERS.length);
   range.setNumberFormat('@'); // save everything as text, so "0123456" keeps its leading 0
-  range.setValues([[new Date().toISOString(), bookId, BOOK_TITLES[bookId], name, personalId,
+  range.setValues([[new Date().toISOString(), bookId, bookTitle(bookId), name, personalId,
     profile.cohort, profile.department]]);
   return { ok: true };
 }
@@ -220,12 +248,19 @@ function profileOf(rows) {
   return withCohort ? { cohort: withCohort.cohort, department: withCohort.department } : null;
 }
 
-/** Returns the book ids that this person chose. */
+/**
+ * Returns the book ids that this person chose, and the books lent to them now.
+ * A loan is shown only if it was saved with this exact name too, so a personal
+ * number alone never reveals someone's loans.
+ */
 function getChoicesOf(name, personalId) {
   var rows = rowsOfPerson(personalId);
   var nameError = checkSameName(rows.concat(reviewsOfPerson(personalId)), name);
   if (nameError) return { ok: false, error: nameError };
-  return { ok: true, bookIds: rows.map(function (row) { return Number(row.bookId); }) };
+  var loans = readAllLoans()
+    .filter(function (loan) { return !loan.returnedDate && loan.personalId === personalId && loan.name === name; })
+    .map(function (loan) { return { bookId: Number(loan.bookId), title: loan.title, date: loan.date, dueDate: loan.dueDate }; });
+  return { ok: true, bookIds: rows.map(function (row) { return Number(row.bookId); }), loans: loans };
 }
 
 /** Returns {bookId: numberOfPeople}. Contains no personal details. */
@@ -249,7 +284,7 @@ function saveReview(bookId, name, personalId, rating, text, cohort) {
   var rowNumber = existing ? existing.rowNumber : nextFreeRow(sheet, 1);
   var range = sheet.getRange(rowNumber, 1, 1, REVIEW_HEADERS.length);
   range.setNumberFormat('@'); // text only, so a review starting with "=" is never run as a formula
-  range.setValues([[new Date().toISOString(), bookId, BOOK_TITLES[bookId], name, personalId, String(rating), text, cohort]]);
+  range.setValues([[new Date().toISOString(), bookId, bookTitle(bookId), name, personalId, String(rating), text, cohort]]);
   return { ok: true, updated: Boolean(existing) };
 }
 
@@ -276,8 +311,364 @@ function getPublicReviews() {
 }
 
 // ---------------------------------------------------------------------------
+// Books: the list from Books.gs plus the books admins added
+// ---------------------------------------------------------------------------
+
+/** The title of a book id from either list, or '' if there is no such book. */
+function bookTitle(bookId) {
+  bookId = String(bookId);
+  if (BOOK_TITLES.hasOwnProperty(bookId)) return BOOK_TITLES[bookId];
+  var added = readAddedBooks().filter(function (book) { return String(book.id) === bookId; })[0];
+  return added ? added.title : '';
+}
+
+/** Every valid book id (as text), from both lists. */
+function allBookIds() {
+  return Object.keys(BOOK_TITLES).concat(readAddedBooks().map(function (book) { return String(book.id); }));
+}
+
+/**
+ * Reads the books admins added, in the same shape as books.json:
+ * [{id, title, author, subject, years, description, link, cover, added: true}].
+ * Rows with no number or no title (for example half-typed in the sheet) are skipped.
+ */
+function readAddedBooks() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ADDED_BOOKS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, ADDED_BOOK_HEADERS.length).getDisplayValues()
+    .map(function (cells, index) {
+      var years = parseYears(cells[4]);
+      return {
+        rowNumber: index + 2,
+        id: Number(cells[0]),
+        title: String(cells[1]).trim(),
+        author: String(cells[2]).trim(),
+        subject: String(cells[3]).trim(),
+        years: years.length ? years : [1, 2, 3],
+        description: String(cells[5]).trim(),
+        link: String(cells[6]).trim(),
+        cover: '',
+        added: true
+      };
+    })
+    .filter(function (book) { return book.id >= ADDED_BOOK_FIRST_ID && book.title; })
+    .map(function (book) { delete book.rowNumber; return book; });
+}
+
+/** "1,3", "שנה א' ו-ג'" or "כולם" -> a sorted list like [1, 3]. Unknown text -> []. */
+function parseYears(text) {
+  text = String(text);
+  if (text.indexOf('כולם') !== -1 || text.indexOf('כל השנים') !== -1) return [1, 2, 3];
+  var years = [];
+  var add = function (year) { if (years.indexOf(year) === -1) years.push(year); };
+  (text.match(/[1-3]/g) || []).forEach(function (digit) { add(Number(digit)); });
+  (text.match(/[אבג](?=['׳])/g) || []).forEach(function (letter) { add({ 'א': 1, 'ב': 2, 'ג': 3 }[letter]); });
+  return years.sort();
+}
+
+/** Same words, ignoring spaces, punctuation and letter case. Used to catch duplicate titles. */
+function titleKey(title) {
+  return String(title).toLowerCase().replace(/[^0-9a-zא-ת]+/g, ' ').trim();
+}
+
+/** Checks and saves a new book. Returns {ok, book} or {ok: false, error}. */
+function addBook(input, adminName) {
+  var book = {
+    title: String(input.title || '').replace(/\s+/g, ' ').trim(),
+    author: String(input.author || '').replace(/\s+/g, ' ').trim(),
+    subject: String(input.subject || '').replace(/\s+/g, ' ').trim(),
+    years: (Array.isArray(input.years) ? input.years : []).map(Number)
+      .filter(function (year, i, all) { return [1, 2, 3].indexOf(year) !== -1 && all.indexOf(year) === i; })
+      .sort(),
+    description: String(input.description || '').replace(/\r\n?/g, '\n').trim(),
+    link: String(input.link || '').trim()
+  };
+  var copies = Number(input.copies);
+  var error =
+    (!book.title ? 'יש להזין את שם הספר.' : '') ||
+    (book.title.length > 200 ? 'שם הספר ארוך מדי.' : '') ||
+    (book.author.length > 120 ? 'שם המחבר ארוך מדי.' : '') ||
+    (!book.subject ? 'יש להזין מקצוע.' : '') ||
+    (book.subject.length > 80 ? 'שם המקצוע ארוך מדי.' : '') ||
+    (book.years.length === 0 ? 'יש לסמן לפחות שנה אחת.' : '') ||
+    (book.description.length > 2000 ? 'התקציר ארוך מדי.' : '') ||
+    (book.link && !/^https?:\/\/\S+$/i.test(book.link) ? 'הקישור צריך להתחיל ב-https://' : '') ||
+    (book.link.length > 500 ? 'הקישור ארוך מדי.' : '') ||
+    getCopiesError(copies);
+  if (error) return { ok: false, error: error };
+
+  var key = titleKey(book.title);
+  var allTitles = Object.keys(BOOK_TITLES).map(function (id) { return BOOK_TITLES[id]; })
+    .concat(readAddedBooks().map(function (added) { return added.title; }));
+  if (allTitles.some(function (title) { return titleKey(title) === key; })) {
+    return { ok: false, error: 'ספר בשם הזה כבר קיים ברשימה.' };
+  }
+
+  // A new id: above every id given so far, including ids of books that were deleted.
+  var properties = PropertiesService.getScriptProperties();
+  var lastId = Math.max(ADDED_BOOK_FIRST_ID - 1, Number(properties.getProperty(LAST_ADDED_ID_PROPERTY) || 0));
+  var sheet = getOrCreateSheet(ADDED_BOOKS_SHEET_NAME, ADDED_BOOK_HEADERS);
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues().forEach(function (cells) {
+      lastId = Math.max(lastId, Number(cells[0]) || 0);
+    });
+  }
+  book.id = lastId + 1;
+  properties.setProperty(LAST_ADDED_ID_PROPERTY, String(book.id));
+
+  var range = sheet.getRange(nextFreeRow(sheet, 1), 1, 1, ADDED_BOOK_HEADERS.length);
+  range.setNumberFormat('@'); // text only, so nothing typed is ever run as a formula
+  range.setValues([[String(book.id), book.title, book.author, book.subject, book.years.join(','),
+    book.description, book.link, today(), adminName]]);
+  writeCopies(String(book.id), book.title, copies);
+
+  book.cover = '';
+  book.added = true;
+  return { ok: true, book: book };
+}
+
+/** Deletes a book an admin added. Books from books.xlsx can't be deleted here. */
+function removeAddedBook(bookId) {
+  bookId = String(bookId);
+  if (BOOK_TITLES.hasOwnProperty(bookId)) {
+    return { ok: false, error: 'את הספר הזה אפשר להסיר רק מקובץ האקסל (books.xlsx).' };
+  }
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ADDED_BOOKS_SHEET_NAME);
+  var rowNumber = 0;
+  if (sheet && sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues().forEach(function (cells, index) {
+      if (String(cells[0]).trim() === bookId) rowNumber = index + 2;
+    });
+  }
+  if (!rowNumber) return { ok: false, error: 'הספר לא נמצא. רעננו את הדף ונסו שוב.' };
+  var onLoan = readAllLoans().some(function (loan) { return loan.bookId === bookId && !loan.returnedDate; });
+  if (onLoan) return { ok: false, error: 'יש עותק מושאל של הספר הזה. סמנו קודם שהוחזר.' };
+  sheet.deleteRow(rowNumber);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Loans and copies
+// ---------------------------------------------------------------------------
+
+/** Today's date as "yyyy-mm-dd", in the script's time zone. */
+function today() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+}
+
+/**
+ * Turns a date typed in the sheet into "yyyy-mm-dd". Accepts "2026-12-31",
+ * "31/12/2026" and "31.12.2026". Returns '' for anything else.
+ */
+function normalizeDate(text) {
+  text = String(text || '').trim();
+  var match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) return pad(match[1], 4) + '-' + pad(match[2], 2) + '-' + pad(match[3], 2);
+  match = text.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$/);
+  if (match) {
+    var year = match[3].length === 2 ? '20' + match[3] : match[3];
+    return pad(year, 4) + '-' + pad(match[2], 2) + '-' + pad(match[1], 2);
+  }
+  return '';
+}
+
+function pad(text, length) {
+  return ('0000' + text).slice(-length);
+}
+
+/** Reads every loan: [{rowNumber, loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}]. */
+function readAllLoans() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOANS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, LOAN_HEADERS.length).getDisplayValues()
+    .map(function (cells, index) {
+      return {
+        rowNumber: index + 2,
+        loanId: String(cells[0]).trim(),
+        bookId: String(cells[1]).trim(),
+        title: String(cells[2]).trim(),
+        name: normalizeName(cells[3]),
+        personalId: String(cells[4]).replace(/\s/g, ''),
+        date: normalizeDate(cells[5]) || String(cells[5]).trim(),
+        dueDate: normalizeDate(cells[6]),
+        // Anything typed here (a date, "כן", "v") means the book came back.
+        returnedDate: String(cells[7]).trim(),
+        lentBy: String(cells[8]).trim()
+      };
+    })
+    .filter(function (loan) { return loan.bookId && loan.name; });
+}
+
+/** {bookId: number of copies} for every book that has a row in the copies tab. */
+function readCopies() {
+  var copies = {};
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(COPIES_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return copies;
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getDisplayValues().forEach(function (cells) {
+    var id = String(cells[0]).trim();
+    var count = Number(String(cells[2]).trim());
+    if (id && String(cells[2]).trim() !== '' && count >= 0) copies[id] = Math.floor(count);
+  });
+  return copies;
+}
+
+function copiesOf(copies, bookId) {
+  return copies.hasOwnProperty(bookId) ? copies[bookId] : DEFAULT_COPIES;
+}
+
+function getCopiesError(copies) {
+  return (Math.floor(copies) !== copies || copies < 0 || copies > MAX_COPIES)
+    ? 'מספר העותקים צריך להיות מספר שלם בין 0 ל-' + MAX_COPIES + '.' : '';
+}
+
+/** Saves the number of copies of one book, updating its row or adding a new one. */
+function writeCopies(bookId, title, count) {
+  var sheet = getOrCreateSheet(COPIES_SHEET_NAME, COPIES_HEADERS);
+  var rowNumber = 0;
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getDisplayValues().forEach(function (cells, index) {
+      if (String(cells[0]).trim() === bookId) rowNumber = index + 2;
+    });
+  }
+  if (!rowNumber) rowNumber = nextFreeRow(sheet, 1);
+  var range = sheet.getRange(rowNumber, 1, 1, 3);
+  range.setNumberFormat('@');
+  range.setValues([[bookId, title, String(count)]]);
+}
+
+/**
+ * Public: {bookId: {copies, onLoan, nextDue}} for every book. No names.
+ * nextDue is the earliest "return by" date of the copies that are out.
+ */
+function getAvailability() {
+  var copies = readCopies();
+  var availability = {};
+  allBookIds().forEach(function (id) {
+    availability[id] = { copies: copiesOf(copies, id), onLoan: 0, nextDue: '' };
+  });
+  readAllLoans().forEach(function (loan) {
+    var entry = availability[loan.bookId];
+    if (!entry || loan.returnedDate) return;
+    entry.onLoan += 1;
+    if (loan.dueDate && (!entry.nextDue || loan.dueDate < entry.nextDue)) entry.nextDue = loan.dueDate;
+  });
+  return availability;
+}
+
+/** Everything the control panel shows about loans. Run it inside withLock(). */
+function loansForAdmin() {
+  // Loans typed by hand in the sheet have no id yet; give them one, so the
+  // control panel can mark them as returned.
+  var missing = readAllLoans().filter(function (loan) { return !loan.loanId; });
+  if (missing.length) {
+    var sheet = getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS);
+    missing.forEach(function (loan) {
+      sheet.getRange(loan.rowNumber, 1).setNumberFormat('@').setValue(Utilities.getUuid().slice(0, 8));
+    });
+  }
+  var loans = readAllLoans().map(function (loan) {
+    delete loan.rowNumber;
+    return loan;
+  });
+  return { ok: true, loans: loans, availability: getAvailability() };
+}
+
+/** Lends one copy of a book, after checking that a copy is free. */
+function lendBook(bookId, borrowerName, borrowerId, dueDate, adminName) {
+  bookId = String(bookId);
+  var title = bookTitle(bookId);
+  if (!title) return { ok: false, error: 'הספר לא נמצא ברשימה. רעננו את הדף ונסו שוב.' };
+  borrowerName = normalizeName(borrowerName);
+  borrowerId = String(borrowerId || '').replace(/\s/g, '');
+  var error = getNameError(borrowerName) || getPersonalIdError(borrowerId);
+  if (error) return { ok: false, error: 'פרטי השואל: ' + error };
+  dueDate = normalizeDate(dueDate);
+  if (!dueDate) return { ok: false, error: 'יש לבחור תאריך החזרה.' };
+  if (dueDate < today()) return { ok: false, error: 'תאריך ההחזרה כבר עבר.' };
+
+  // The same personal number must always come with the same name, like on the rest of the site.
+  var known = rowsOfPerson(borrowerId).concat(reviewsOfPerson(borrowerId))[0];
+  if (known && known.name !== borrowerName) {
+    return { ok: false, error: 'המספר האישי הזה רשום באתר בשם "' + known.name + '". יש להקליד את השם כך.' };
+  }
+
+  var loans = readAllLoans();
+  var active = loans.filter(function (loan) { return loan.bookId === bookId && !loan.returnedDate; });
+  if (active.some(function (loan) { return loan.personalId === borrowerId; })) {
+    return { ok: false, error: 'עותק של הספר הזה כבר מושאל לאדם הזה.' };
+  }
+  var copies = copiesOf(readCopies(), bookId);
+  if (active.length >= copies) {
+    return { ok: false, error: copies === 0
+      ? 'לספרייה אין עותק של הספר הזה. אפשר לשנות את מספר העותקים.'
+      : 'כל העותקים של הספר הזה מושאלים כרגע.' };
+  }
+
+  var sheet = getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS);
+  var range = sheet.getRange(nextFreeRow(sheet, 1), 1, 1, LOAN_HEADERS.length);
+  range.setNumberFormat('@');
+  range.setValues([[Utilities.getUuid().slice(0, 8), bookId, title, borrowerName, borrowerId,
+    today(), dueDate, '', adminName]]);
+  return loansForAdmin();
+}
+
+/** Marks a loan as returned today. */
+function returnLoan(loanId) {
+  var loan = readAllLoans().filter(function (row) { return row.loanId && row.loanId === String(loanId); })[0];
+  if (!loan) return { ok: false, error: 'ההשאלה לא נמצאה. לחצו על "רענון" ונסו שוב.' };
+  if (!loan.returnedDate) {
+    var cell = getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS).getRange(loan.rowNumber, 8);
+    cell.setNumberFormat('@');
+    cell.setValue(today());
+  }
+  return loansForAdmin();
+}
+
+/** Sets how many copies of a book the library has. */
+function setCopies(bookId, count) {
+  bookId = String(bookId);
+  var title = bookTitle(bookId);
+  if (!title) return { ok: false, error: 'הספר לא נמצא ברשימה. רעננו את הדף ונסו שוב.' };
+  count = Number(count);
+  var error = getCopiesError(count);
+  if (error) return { ok: false, error: error };
+  writeCopies(bookId, title, count);
+  return loansForAdmin();
+}
+
+// ---------------------------------------------------------------------------
 // Admins and settings
 // ---------------------------------------------------------------------------
+
+/** Runs an admin request. checkAdmin() has already let this admin in. */
+function handleAdminAction(request, adminName) {
+  switch (request.action) {
+    case 'admin':
+      return withLock(function () {
+        var data = loansForAdmin();
+        if (!data.ok) return data;
+        data.settings = readSettings();
+        data.choices = getAllChoicesForAdmin();
+        data.addedBooks = readAddedBooks();
+        return data;
+      });
+    case 'adminSettings':
+      return withLock(function () { return saveSettings(request.settings || {}); });
+    case 'adminAddBook':
+      return withLock(function () { return addBook(request.book || {}, adminName); });
+    case 'adminRemoveBook':
+      return withLock(function () { return removeAddedBook(request.bookId); });
+    case 'adminLend':
+      return withLock(function () {
+        return lendBook(request.bookId, request.borrowerName, request.borrowerId, request.dueDate, adminName);
+      });
+    case 'adminReturn':
+      return withLock(function () { return returnLoan(request.loanId); });
+    case 'adminSetCopies':
+      return withLock(function () { return setCopies(request.bookId, request.copies); });
+  }
+  return { ok: false, error: 'בקשה לא מוכרת.' };
+}
 
 /**
  * Run this ONCE from the Apps Script editor (choose it in the list at the top,
@@ -288,6 +679,11 @@ function setUpAdminTabs() {
   var admins = getOrCreateSheet(ADMINS_SHEET_NAME, ADMIN_HEADERS);
   admins.getRange('A:C').setNumberFormat('@'); // keeps leading zeros in personal numbers
   getOrCreateSheet(SETTINGS_SHEET_NAME, SETTINGS_HEADERS);
+  // The library tabs are created by themselves when first used; creating them
+  // here too lets the manager see them (and fill in copies) right away.
+  getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS).getRange('A:I').setNumberFormat('@');
+  getOrCreateSheet(COPIES_SHEET_NAME, COPIES_HEADERS).getRange('A:C').setNumberFormat('@');
+  getOrCreateSheet(ADDED_BOOKS_SHEET_NAME, ADDED_BOOK_HEADERS).getRange('A:I').setNumberFormat('@');
   Logger.log('Done. Add admins to the "' + ADMINS_SHEET_NAME + '" tab.');
 }
 
