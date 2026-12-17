@@ -1,7 +1,7 @@
 /*
  * common.js - small helpers used by both pages (index.html and request.html):
  * the $ shortcut, checking names and personal numbers, showing form errors,
- * and dates. Load it after api.js and before the page's own script.
+ * waiting lines and dates. Load it after api.js and before the page's own script.
  *
  * PRIVACY: nothing here logs, shows or saves names or personal numbers.
  */
@@ -92,6 +92,12 @@ function cohortNeedsDepartment(cohort) {
 /** 'כ"א' -> 'מחזור כ"א', but staff are just "סגל". */
 function cohortLabel(cohort) {
   return cohort === "סגל" ? cohort : `מחזור ${cohort}`;
+}
+
+/** "2 ממתינים בתור", or "" when nobody is waiting for the book. */
+function waitingLabel(count) {
+  if (!count) return "";
+  return count === 1 ? "ממתין אחד בתור" : `${count} ממתינים בתור`;
 }
 
 // ---------------------------------------------------------------------------

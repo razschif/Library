@@ -12,19 +12,23 @@
  *   submitReview(bookId, name, id, rating, text, cohort) -> save (or replace) a person's review
  *   getReviews()                    -> {bookId: [{rating, text, date, name, cohort}]}, no personal numbers
  *   getSettings()                   -> {settings: {showCovers}} - public site settings
- *   requestLoan(name, id, request)  -> ask to borrow books typed freely:
- *                                      request = {cohort, department, books: [{title, author}], note}
- *   getMyRequests(name, id)         -> {requests: [{requestId, date, title, author, note, status, reply, updated}]}
+ *   requestLoan(name, id, request)  -> ask to borrow books: request = {cohort, department, books}.
+ *                                      Each book is {title} (typed freely) or {bookId} (a book from the
+ *                                      list: joins its waiting line). Answers {count, queued: [{bookId, title, queue}]}
+ *   getMyRequests(name, id)         -> {requests: [{requestId, date, title, author, note, status, reply, updated,
+ *                                        bookId, queue}]} - queue is the place in the book's line (0 = not in a line)
  *   cancelLoanRequest(name, id, requestId) -> cancel your own request while it's still waiting
  *   getCatalog()                    -> {addedBooks: [books added by admins, like books.json],
- *                                       availability: {bookId: {copies, onLoan, nextDue}}} - no names
+ *                                       availability: {bookId: {copies, onLoan, nextDue, waiting}}} - no names
  *   adminGetData(name, id, password)          -> ADMINS ONLY: {settings, choices: [{date, bookId, title, name, personalId, cohort, department}],
  *                                                addedBooks, requests: [{requestId, groupId, date, title, author, name, personalId,
- *                                                  cohort, department, note, status, reply, updated, updatedBy}], loans: [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}], availability}
+ *                                                  cohort, department, note, status, reply, updated, updatedBy, bookId, queue}], loans: [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}], availability}
  *   adminSaveSettings(name, id, password, settings) -> ADMINS ONLY: save settings, returns {settings}
  *   adminAddBook(name, id, password, book)    -> ADMINS ONLY: add a book ({title, author, subject, years, description, link, copies}), returns {book}
  *   adminRemoveBook(name, id, password, bookId) -> ADMINS ONLY: remove a book an admin added
- *   adminLend(name, id, password, loan)       -> ADMINS ONLY: lend a copy ({bookId, borrowerName, borrowerId, dueDate}), returns {loans, availability}
+ *   adminLend(name, id, password, loan)       -> ADMINS ONLY: lend a copy ({bookId, borrowerName, borrowerId, dueDate}),
+ *                                                returns {loans, availability, requests}. The borrower's open requests
+ *                                                for that book become "הושאלה" (they leave its waiting line)
  *   adminReturn(name, id, password, loanId)   -> ADMINS ONLY: mark a loan returned, returns {loans, availability}
  *   adminSetCopies(name, id, password, bookId, copies) -> ADMINS ONLY: set a book's number of copies, returns {loans, availability}
  *   adminSetRequestStatus(name, id, password, requestId, status, reply) -> ADMINS ONLY: answer a loan request, returns {requests}
@@ -226,7 +230,7 @@ const demoServer = (() => {
   function availability() {
     const result = {};
     for (const book of (typeof allBooks !== "undefined" ? allBooks : [])) {
-      result[book.id] = { copies: copiesOf(book.id), onLoan: 0, nextDue: "" };
+      result[book.id] = { copies: copiesOf(book.id), onLoan: 0, nextDue: "", waiting: 0 };
     }
     for (const loan of loans) {
       const entry = result[loan.bookId];
@@ -234,7 +238,20 @@ const demoServer = (() => {
       entry.onLoan += 1;
       if (!entry.nextDue || loan.dueDate < entry.nextDue) entry.nextDue = loan.dueDate;
     }
+    for (const row of requests) {
+      if (result[row.bookId] && isOpen(row)) result[row.bookId].waiting += 1;
+    }
     return result;
+  }
+  const isOpen = (row) => ["ממתינה", "אושרה"].includes(row.status);
+  // Each book's waiting line: its open requests, oldest first. Adds row.queue (0 = not in a line).
+  function withQueue(rows) {
+    const lines = {};
+    for (const row of requests) row.queue = 0;
+    for (const row of requests) {
+      if (row.bookId && isOpen(row)) row.queue = lines[row.bookId] = (lines[row.bookId] || 0) + 1;
+    }
+    return rows.map((row) => ({ ...row }));
   }
   const loansAnswer = () => answer({ ok: true, loans: loans.map((loan) => ({ ...loan })), availability: availability() });
 
@@ -336,7 +353,7 @@ const demoServer = (() => {
       }
       choices.sort((a, b) => (a.date < b.date ? 1 : -1));
       return answer({ ok: true, settings: { ...settings }, choices,
-        addedBooks: addedBooks.map((book) => ({ ...book })), requests: requests.map((r) => ({ ...r })), loans: loans.map((loan) => ({ ...loan })), availability: availability() });
+        addedBooks: addedBooks.map((book) => ({ ...book })), requests: withQueue(requests), loans: loans.map((loan) => ({ ...loan })), availability: availability() });
     },
     async adminSettings(name, id, password, newSettings) {
       const check = await this.admin(name, id, password);
@@ -349,11 +366,16 @@ const demoServer = (() => {
       if (error) return answer({ ok: false, error });
       if (!COHORTS.includes(cohort)) return answer({ ok: false, error: "יש לבחור מחזור." });
       if (needsDepartment(cohort) && !DEPARTMENTS.includes(department)) return answer({ ok: false, error: "יש לבחור מחלקה." });
-      const list = (books || []).map((book) => ({ title: cleanName(book.title || ""), author: cleanName(book.author || "") }))
-        .filter((book) => book.title || book.author);
+      const list = (books || []).map((book) => {
+        const bookId = String(book.bookId || "");
+        return { bookId, title: bookId ? titleOf(bookId) : cleanName(book.title || ""), author: cleanName(book.author || "") };
+      }).filter((book) => book.bookId || book.title || book.author);
       if (list.length === 0) return answer({ ok: false, error: "יש לכתוב את שם הספר המבוקש." });
       if (list.length > 5) return answer({ ok: false, error: "אפשר לבקש עד 5 ספרים בבקשה אחת." });
-      if (list.some((book) => !book.title)) return answer({ ok: false, error: "יש לכתוב שם ספר לכל מחבר שהוזן." });
+      if (list.some((book) => book.bookId && !book.title)) {
+        return answer({ ok: false, error: "אחד הספרים כבר לא נמצא ברשימה. רעננו את הדף ונסו שוב." });
+      }
+      if (list.some((book) => !book.title)) return answer({ ok: false, error: "יש לכתוב את שם הספר." });
       const keys = list.map((book) => titleKey(book.title));
       if (new Set(keys).size !== keys.length) return answer({ ok: false, error: "אותו ספר מופיע פעמיים בבקשה." });
       const open = requests.filter((row) => row.personalId === id && ["ממתינה", "אושרה"].includes(row.status));
@@ -361,22 +383,27 @@ const demoServer = (() => {
       if (repeated) {
         return answer({ ok: false, error: `כבר ביקשת את "${repeated.title}" והבקשה עוד פתוחה. אפשר לראות אותה ב"הבקשות שלי".` });
       }
+      const myLoan = list.find((book) => book.bookId &&
+        loans.some((loan) => loan.bookId === book.bookId && loan.personalId === id && !loan.returnedDate));
+      if (myLoan) return answer({ ok: false, error: `הספר "${myLoan.title}" מושאל לך כרגע.` });
       const groupId = newId().slice(0, 6);
       const date = new Date().toISOString();
       for (const book of list) {
         requests.push({ requestId: newId(), groupId, date, title: book.title, author: book.author,
           name: cleanName(name), personalId: id, cohort, department: needsDepartment(cohort) ? department : "",
-          note: String(note || "").trim(), status: "ממתינה", reply: "", updated: "", updatedBy: "" });
+          note: String(note || "").trim(), status: "ממתינה", reply: "", updated: "", updatedBy: "", bookId: book.bookId });
       }
-      return answer({ ok: true, count: list.length });
+      const added = withQueue(requests.slice(-list.length));
+      const queued = added.filter((row) => row.bookId).map(({ bookId, title, queue }) => ({ bookId, title, queue }));
+      return answer({ ok: true, count: list.length, queued });
     },
     myRequests(name, id) {
       const error = checkPerson(name, id);
       if (error) return answer({ ok: false, error });
-      const mine = requests.filter((row) => row.personalId === id)
+      const mine = withQueue(requests).filter((row) => row.personalId === id)
         .sort((a, b) => (a.date < b.date ? 1 : -1))
-        .map(({ requestId, date, title, author, note, status, reply, updated }) =>
-          ({ requestId, date, title, author, note, status, reply, updated }));
+        .map(({ requestId, date, title, author, note, status, reply, updated, bookId, queue }) =>
+          ({ requestId, date, title, author, note, status, reply, updated, bookId, queue }));
       return answer({ ok: true, requests: mine });
     },
     cancelRequest(name, id, requestId) {
@@ -394,7 +421,7 @@ const demoServer = (() => {
       const row = requests.find((r) => r.requestId === requestId);
       if (!row) return answer({ ok: false, error: 'הבקשה לא נמצאה. לחצו על "רענון" ונסו שוב.' });
       Object.assign(row, { status, reply: String(reply || "").trim(), updated: todayText(), updatedBy: DEMO_ADMIN.name });
-      return answer({ ok: true, requests: requests.map((r) => ({ ...r })) });
+      return answer({ ok: true, requests: withQueue(requests) });
     },
     catalog() {
       return answer({ ok: true, addedBooks: addedBooks.map((book) => ({ ...book })), availability: availability() });
@@ -458,7 +485,13 @@ const demoServer = (() => {
       }
       loans.push({ loanId: Math.random().toString(16).slice(2, 10), bookId, title, name: borrowerName,
         personalId: borrowerId, date: todayText(), dueDate, returnedDate: "", lentBy: DEMO_ADMIN.name });
-      return loansAnswer();
+      // The borrower got the book, so their place in its waiting line is done.
+      for (const row of requests) {
+        if (row.bookId === bookId && row.personalId === borrowerId && isOpen(row)) {
+          Object.assign(row, { status: "הושאלה", updated: todayText(), updatedBy: DEMO_ADMIN.name });
+        }
+      }
+      return answer({ ok: true, loans: loans.map((loan) => ({ ...loan })), availability: availability(), requests: withQueue(requests) });
     },
     adminReturn(name, id, password, loanId) {
       if (!isAdmin(name, id, password)) return notAdmin();

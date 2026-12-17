@@ -7,7 +7,7 @@
 | `index.html` | The page: header, filters, book cards, the two pop-ups |
 | `style.css` | Colors, fonts and layout (colors are at the top, under `:root`) |
 | `script.js` | Filters, sorting, cards, pop-ups and the admin control panel |
-| `request.html` + `request.js` | The "בקשת השאלה" page: asking to borrow any book, typed in freely |
+| `request.html` + `request.js` | The "בקשת השאלה" page: asking to borrow any book, typed in freely, and joining the waiting line of a book that is on loan |
 | `common.js` | Small helpers both pages use: checking names and personal numbers, dates, request statuses |
 | `api.js` | **The only file that talks to the server.** Paste the server URL here |
 | `books.json` | The book list. Created by `convert.py` – don't edit by hand |
@@ -164,15 +164,29 @@ saved on the site under a different name. Type the name the way the error
 message shows it.
 
 Everyone sees on each card whether the book is **זמין להשאלה** or **מושאל
-כרגע**, with the date it's due back, but never who has it. In "הבחירות שלי",
+כרגע**, with the date it's due back and how many people wait for it, but
+never who has it. A card that is out has a link **להצטרפות לתור**. In "הבחירות שלי",
 people also see the books lent to them and when to return them.
 
 **Loan requests (any book, typed in).** The page **בקשת השאלה**
 (`request.html`, linked from the button at the top of the site) lets anyone
-ask to borrow books by typing the title (and optionally the author). The book
-doesn't have to be on the site's list. Up to 5 books go in one request, with
-an optional note. The page asks for the same name, personal number, מחזור and
-מחלקה as the rest of the site. On the same page, under **הבקשות שלי**, people
+ask to borrow books by typing the title. The book doesn't have to be on the
+site's list. Up to 5 books go in one request. The page asks for the same
+name, personal number, מחזור and מחלקה as the rest of the site.
+
+**Waiting line (תור) for books on loan.** The same page has the list
+**מושאלים כרגע**: every book from the site's list that has a copy out, with
+its return date and how many people wait for it (no names). Anyone can see
+it, without logging in. Its button (or the link **להצטרפות לתור** on a card)
+puts the book into the request form; sending the form puts the person in
+that book's line. The line is the book's open requests (ממתינה or אושרה),
+oldest first. People see their place in "הבקשות שלי", and admins see it in
+the tab **בקשות**, with an **השאלה** button that fills in the lend form. The
+lend form also shows how many wait for the chosen book and who is next. When
+an admin lends the book to someone in its line, their request becomes
+**הושאלה** by itself and the line moves up. Cancelling or rejecting a request
+also takes the person out of the line. In the sheet, these requests have the
+book's number in the column **מספר ספר** (the header is added by itself). On the same page, under **הבקשות שלי**, people
 see each request's status and the library's reply, and can cancel a request
 that is still waiting.
 

@@ -308,10 +308,13 @@ function applyAvailability(availability) {
   }
 }
 
-/** "זמין להשאלה" or "מושאל כרגע", on a card. Nothing for books with no physical copy. */
+/**
+ * "זמין להשאלה" or "מושאל כרגע", on a card. Nothing for books with no physical copy.
+ * A book that is out also shows how many wait for it, and a link to join its waiting line.
+ */
 function fillAvailability(element, bookId) {
   element.className = "book-availability";
-  element.textContent = "";
+  element.replaceChildren();
   const info = availabilityLoaded && bookAvailability[bookId];
   if (!info || !info.copies) return;
   const free = info.copies - info.onLoan;
@@ -322,7 +325,13 @@ function fillAvailability(element, bookId) {
       : "זמין להשאלה בספרייה";
   } else {
     element.classList.add("is-out");
-    element.textContent = "מושאל כרגע" + (info.nextDue ? ` · אמור לחזור עד ${formatDay(info.nextDue)}` : "");
+    element.textContent = ["מושאל כרגע", info.nextDue ? `אמור לחזור עד ${formatDay(info.nextDue)}` : "",
+      waitingLabel(info.waiting)].filter(Boolean).join(" · ") + " ";
+    const join = document.createElement("a");
+    join.className = "join-queue-link";
+    join.href = `request.html?book=${encodeURIComponent(bookId)}`;
+    join.textContent = "להצטרפות לתור";
+    element.append(join);
   }
 }
 
@@ -1027,6 +1036,10 @@ function setUpLending() {
 function applyAdminLoans(result) {
   adminLoans = result.loans || [];
   applyAvailability(result.availability);
+  if (result.requests) { // lending closes the borrower's place in the waiting line
+    adminRequests = result.requests;
+    renderRequests();
+  }
   fillLendBookOptions();
   renderLoans();
 }
@@ -1058,9 +1071,13 @@ function showLendBookStatus() {
   if (!bookId) return;
   const info = availabilityOf(bookId);
   const free = Math.max(0, info.copies - info.onLoan);
-  $("lend-book-status").textContent = info.copies === 0
+  const line = adminRequests.filter((request) => String(request.bookId) === bookId && request.queue > 0)
+    .sort((a, b) => a.queue - b.queue);
+  $("lend-book-status").textContent = [info.copies === 0
     ? "לספרייה אין עותק של הספר הזה."
-    : `${free} מתוך ${info.copies} ${info.copies === 1 ? "עותק פנוי" : "עותקים פנויים"}`;
+    : `${free} מתוך ${info.copies} ${info.copies === 1 ? "עותק פנוי" : "עותקים פנויים"}`,
+  line.length ? `${line.length === 1 ? "ממתין אחד" : `${line.length} ממתינים`} בתור (הבא: ${line[0].name})` : ""]
+    .filter(Boolean).join(" · ");
   $("lend-copies").value = info.copies;
 }
 
@@ -1083,7 +1100,10 @@ function setDefaultDueDate() {
   $("lend-due").value = dayText(due);
 }
 
-/** From "מה כל אחד בחר": fills the lend form with this choice. */
+/**
+ * From "מה כל אחד בחר", or from someone's place in a waiting line in "בקשות":
+ * fills the lend form with this {bookId, name, personalId}.
+ */
 function startLendFromChoice(choice) {
   resetLendForm();
   showAdminTab("loans");
@@ -1441,6 +1461,15 @@ function createRequestItem(request) {
     .filter(Boolean).join(" · ");
   item.append(top, who, dates);
 
+  if (request.bookId) {
+    const queue = document.createElement("p");
+    queue.className = "loan-line";
+    queue.textContent = request.queue
+      ? `תור לספר מהרשימה · מקום ${request.queue} בתור`
+      : "ספר מהרשימה";
+    item.append(queue);
+  }
+
   if (request.note) {
     const note = document.createElement("p");
     note.className = "request-reply";
@@ -1471,6 +1500,15 @@ function createRequestItem(request) {
   save.className = "btn btn-primary btn-small";
   save.textContent = "שמירה";
   form.append(status, reply, save);
+  if (request.bookId && request.queue && allBooks.some((book) => String(book.id) === String(request.bookId))) {
+    const lend = document.createElement("button");
+    lend.type = "button";
+    lend.className = "btn btn-secondary btn-small";
+    lend.textContent = "השאלה";
+    lend.setAttribute("aria-label", `השאלת ${request.title} ל${request.name}`);
+    lend.addEventListener("click", () => startLendFromChoice(request));
+    form.append(lend);
+  }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     handleRequestAnswer(request, status.value, reply.value.trim(), save);

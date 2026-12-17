@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-12-17">
+  <link rel="stylesheet" href="style.css?v=2026-12-18">
 </head>
 <body>
 
@@ -19,7 +19,7 @@
       <div>
         <h1>בקשת השאלה</h1>
         <span class="accent-rule" aria-hidden="true"></span>
-        <p class="intro">אפשר לבקש כל ספר, גם ספר שלא מופיע ברשימה באתר. כותבים את שם הספר, והספרייה תבדוק ותעדכן כאן מה מצב הבקשה.</p>
+        <p class="intro">אפשר לבקש כל ספר, גם ספר שלא מופיע ברשימה באתר. כותבים את שם הספר, והספרייה תבדוק ותעדכן כאן מה מצב הבקשה. ספר שמושאל כרגע אפשר לבקש מהרשימה "מושאלים כרגע", וכך נכנסים לתור שלו.</p>
       </div>
       <a href="index.html" class="btn btn-secondary">חזרה לספרייה</a>
     </div>
@@ -43,13 +43,8 @@
           <ol id="request-book-list" class="request-book-list"></ol>
           <button type="button" class="btn btn-secondary btn-small" id="request-add-book">+ ספר נוסף</button>
           <span class="field-error" id="request-books-error" aria-live="polite"></span>
+          <span class="visually-hidden" id="request-books-status" aria-live="polite"></span>
         </fieldset>
-
-        <label class="field">
-          <span>הערה לספרייה (לא חובה)</span>
-          <textarea id="request-note" rows="2" maxlength="500" dir="auto"
-                    placeholder="למשל: עד מתי צריך את הספר, או מהדורה מסוימת"></textarea>
-        </label>
 
         <div class="field-pair">
           <label class="field">
@@ -109,6 +104,16 @@
       </div>
     </section>
 
+    <div class="request-side">
+
+    <!-- ===== Books on loan now (public: no names) ===== -->
+    <section class="panel" aria-labelledby="loaned-heading">
+      <h2 id="loaned-heading" class="panel-title">מושאלים כרגע</h2>
+      <p class="hint">ספרים מהרשימה שיש מהם עותק מושאל. ספר שכל העותקים שלו מושאלים אפשר לבקש, וכך נכנסים לתור שלו. הספרייה משאילה לפי הסדר בתור.</p>
+      <p id="loaned-status" class="hint" aria-live="polite">טוען…</p>
+      <ul id="loaned-list" class="loaned-list"></ul>
+    </section>
+
     <!-- ===== My requests ===== -->
     <section class="panel" aria-labelledby="my-requests-heading">
       <h2 id="my-requests-heading" class="panel-title" tabindex="-1">הבקשות שלי</h2>
@@ -143,6 +148,8 @@
 
       <p class="form-error" id="myreq-error" role="alert" hidden></p>
     </section>
+
+    </div>
   </main>
 
   <!-- ===== Blueprint for one requested book. request.js copies it. ===== -->
@@ -151,19 +158,17 @@
       <label class="field">
         <span>שם הספר</span>
         <input type="text" class="request-book-title" maxlength="200" dir="auto" autocomplete="off">
-      </label>
-      <label class="field">
-        <span>מחבר (לא חובה)</span>
-        <input type="text" class="request-book-author" maxlength="120" dir="auto" autocomplete="off">
+        <!-- Shown for a book from the list: the request joins its waiting line -->
+        <span class="request-book-queue" hidden>ספר מהרשימה: הבקשה מכניסה אותך לתור שלו</span>
       </label>
       <button type="button" class="btn btn-danger btn-small request-book-remove">הסרה</button>
     </li>
   </template>
 
   <!-- api.js and common.js must load first: request.js uses their functions -->
-  <script src="api.js?v=2026-12-17"></script>
-  <script src="common.js?v=2026-12-17"></script>
-  <script src="request.js?v=2026-12-17"></script>
+  <script src="api.js?v=2026-12-18"></script>
+  <script src="common.js?v=2026-12-18"></script>
+  <script src="request.js?v=2026-12-18"></script>
   <!-- When you change style.css, api.js, common.js or request.js, change the ?v= date above too. -->
 </body>
 </html>

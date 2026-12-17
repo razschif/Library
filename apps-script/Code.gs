@@ -12,8 +12,10 @@
  *   POST {action: "remove", ...} -> remove a book from a person's choices
  *   POST {action: "mine", ...}   -> list the book ids a person chose
  *   GET  ...?action=settings     -> the site settings (for now: show book covers or not)
- *   GET  ...?action=catalog      -> books added by admins, and how many copies of each book are free
- *   POST {action: "requestLoan", ...}   -> ask the library to lend books (titles typed freely)
+ *   GET  ...?action=catalog      -> books added by admins, how many copies of each book are free,
+ *                                   and how many people wait in line for each (no names)
+ *   POST {action: "requestLoan", ...}   -> ask the library to lend books (titles typed freely, or a
+ *                                          book from the list by its id: that joins its waiting line)
  *   POST {action: "myRequests", ...}    -> a person's loan requests and their status
  *   POST {action: "cancelRequest", ...} -> cancel one of your own requests that is still waiting
  *   POST {action: "admin", ...}         -> ADMINS ONLY: every choice and loan, with names and personal numbers
@@ -28,8 +30,9 @@
  * Books come from two places: Books.gs (made by convert.py from books.xlsx)
  * and the "ספרים שנוספו" tab (books admins added on the site, ids from 1001).
  * Loans are saved in the "השאלות" tab and copy counts in the "עותקים" tab.
- * Loan requests (books people ask for, typed freely, not from the list) are
- * saved in the "בקשות השאלה" tab, one row per book.
+ * Loan requests are saved in the "בקשות השאלה" tab, one row per book. A request
+ * for a book from the list (it has a מספר ספר) is a place in that book's waiting
+ * line (תור): the open requests for a book, oldest first.
  * All these tabs can also be read and edited by hand in the sheet.
  *
  * Admins are listed in the sheet tab "מנהלים" (full name, personal number,
@@ -110,15 +113,18 @@ var DEFAULT_COPIES = 1;
 var MAX_COPIES = 99;
 
 // Loan requests: people type the books they want; they don't have to be on the site.
-// One row per book. A row's status moves from "ממתינה" on; admins change it in the
+// A request can also name a book from the list by its id (column "מספר ספר"): then
+// it's a place in that book's waiting line. One row per book. A row's status moves from "ממתינה" on; admins change it in the
 // control panel or by typing one of REQUEST_STATUSES in the sheet.
 var REQUESTS_SHEET_NAME = 'בקשות השאלה';
 var REQUEST_HEADERS = ['מזהה', 'מספר בקשה', 'זמן', 'שם הספר', 'מחבר', 'שם מלא', 'מספר אישי', 'מחזור', 'מחלקה',
-  'הערה', 'סטטוס', 'תשובת הספרייה', 'עודכן בתאריך', 'עודכן על ידי'];
+  'הערה', 'סטטוס', 'תשובת הספרייה', 'עודכן בתאריך', 'עודכן על ידי', 'מספר ספר'];
 var REQUEST_STATUS_COLUMN = 11;
 var STATUS_PENDING = 'ממתינה';
+var STATUS_APPROVED = 'אושרה';
+var STATUS_LENT = 'הושאלה';
 var STATUS_CANCELLED = 'בוטלה';
-var REQUEST_STATUSES = [STATUS_PENDING, 'אושרה', 'הושאלה', 'הוחזרה', 'נדחתה', STATUS_CANCELLED];
+var REQUEST_STATUSES = [STATUS_PENDING, STATUS_APPROVED, STATUS_LENT, 'הוחזרה', 'נדחתה', STATUS_CANCELLED];
 var MAX_BOOKS_PER_REQUEST = 5;
 var MAX_OPEN_REQUESTS = 15;        // books a person may have waiting or approved at once
 var MAX_REQUEST_NOTE_LENGTH = 500;
@@ -571,20 +577,25 @@ function writeCopies(bookId, title, count) {
 }
 
 /**
- * Public: {bookId: {copies, onLoan, nextDue}} for every book. No names.
- * nextDue is the earliest "return by" date of the copies that are out.
+ * Public: {bookId: {copies, onLoan, nextDue, waiting}} for every book. No names.
+ * nextDue is the earliest "return by" date of the copies that are out, and
+ * waiting is how many people are in the book's waiting line.
  */
 function getAvailability() {
   var copies = readCopies();
   var availability = {};
   allBookIds().forEach(function (id) {
-    availability[id] = { copies: copiesOf(copies, id), onLoan: 0, nextDue: '' };
+    availability[id] = { copies: copiesOf(copies, id), onLoan: 0, nextDue: '', waiting: 0 };
   });
   readAllLoans().forEach(function (loan) {
     var entry = availability[loan.bookId];
     if (!entry || loan.returnedDate) return;
     entry.onLoan += 1;
     if (loan.dueDate && (!entry.nextDue || loan.dueDate < entry.nextDue)) entry.nextDue = loan.dueDate;
+  });
+  readAllRequests().forEach(function (row) {
+    var entry = availability[row.bookId];
+    if (entry && isOpenRequest(row)) entry.waiting += 1;
   });
   return availability;
 }
@@ -643,7 +654,16 @@ function lendBook(bookId, borrowerName, borrowerId, dueDate, adminName) {
   range.setNumberFormat('@');
   range.setValues([[Utilities.getUuid().slice(0, 8), bookId, title, borrowerName, borrowerId,
     today(), dueDate, '', adminName]]);
-  return loansForAdmin();
+
+  // The borrower got the book, so their place in its waiting line is done.
+  readAllRequests().forEach(function (row) {
+    if (row.bookId === bookId && row.personalId === borrowerId && isOpenRequest(row)) {
+      writeRequestStatus(row, STATUS_LENT, row.reply, adminName);
+    }
+  });
+  var result = loansForAdmin();
+  result.requests = requestsForAdmin();
+  return result;
 }
 
 /** Marks a loan as returned today. */
@@ -695,7 +715,8 @@ function readAllRequests() {
         status: String(cells[10]).trim() || STATUS_PENDING,
         reply: String(cells[11]).trim(),
         updated: String(cells[12]).trim(),
-        updatedBy: String(cells[13]).trim()
+        updatedBy: String(cells[13]).trim(),
+        bookId: String(cells[14]).trim()
       };
     })
     .filter(function (row) { return row.title && row.name; });
@@ -716,7 +737,24 @@ function identityRows(personalId, choiceRows, reviewRows) {
 
 /** "Open" = still needs the library to do something, or the book is out. */
 function isOpenRequest(row) {
-  return row.status === STATUS_PENDING || row.status === 'אושרה';
+  return row.status === STATUS_PENDING || row.status === STATUS_APPROVED;
+}
+
+/**
+ * {requestId: place in line} for every open request of a book from the list.
+ * Each book's line is its open requests, oldest first (1 = next in line).
+ */
+function queuePlaces(rows) {
+  var lines = {};
+  rows.filter(function (row) { return row.bookId && isOpenRequest(row); })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.rowNumber - b.rowNumber; })
+    .forEach(function (row) {
+      lines[row.bookId] = (lines[row.bookId] || 0) + 1;
+      row.queue = lines[row.bookId];
+    });
+  var places = {};
+  rows.forEach(function (row) { if (row.queue) places[row.requestId] = row.queue; });
+  return places;
 }
 
 /** Saves a new loan request: one row per book. */
@@ -732,18 +770,24 @@ function saveLoanRequest(name, personalId, input) {
 
   var books = (Array.isArray(input.books) ? input.books : [])
     .map(function (book) {
+      var bookId = String((book && book.bookId) || '').trim();
       return {
-        title: String((book && book.title) || '').replace(/\s+/g, ' ').trim(),
+        bookId: bookId,
+        // A book from the list is saved with its title from the list.
+        title: bookId ? bookTitle(bookId) : String((book && book.title) || '').replace(/\s+/g, ' ').trim(),
         author: String((book && book.author) || '').replace(/\s+/g, ' ').trim()
       };
     })
-    .filter(function (book) { return book.title || book.author; });
+    .filter(function (book) { return book.bookId || book.title || book.author; });
   if (books.length === 0) return { ok: false, error: 'יש לכתוב את שם הספר המבוקש.' };
   if (books.length > MAX_BOOKS_PER_REQUEST) {
     return { ok: false, error: 'אפשר לבקש עד ' + MAX_BOOKS_PER_REQUEST + ' ספרים בבקשה אחת.' };
   }
   for (var i = 0; i < books.length; i++) {
-    if (!books[i].title) return { ok: false, error: 'יש לכתוב שם ספר לכל מחבר שהוזן.' };
+    if (books[i].bookId && !books[i].title) {
+      return { ok: false, error: 'אחד הספרים כבר לא נמצא ברשימה. רעננו את הדף ונסו שוב.' };
+    }
+    if (!books[i].title) return { ok: false, error: 'יש לכתוב את שם הספר.' };
     if (books[i].title.length > 200) return { ok: false, error: 'שם הספר ארוך מדי.' };
     if (books[i].author.length > 120) return { ok: false, error: 'שם המחבר ארוך מדי.' };
   }
@@ -761,6 +805,12 @@ function saveLoanRequest(name, personalId, input) {
   if (repeated) {
     return { ok: false, error: 'כבר ביקשת את "' + repeated.title + '" והבקשה עוד פתוחה. אפשר לראות אותה ב"הבקשות שלי".' };
   }
+  var myLoan = books.filter(function (book) {
+    return book.bookId && readAllLoans().some(function (loan) {
+      return loan.bookId === book.bookId && loan.personalId === personalId && !loan.returnedDate;
+    });
+  })[0];
+  if (myLoan) return { ok: false, error: 'הספר "' + myLoan.title + '" מושאל לך כרגע.' };
   if (open.length + books.length > MAX_OPEN_REQUESTS) {
     return { ok: false, error: 'יש לך כבר ' + open.length + ' בקשות פתוחות. אפשר לבקש עוד אחרי שהספרייה תטפל בהן.' };
   }
@@ -769,26 +819,33 @@ function saveLoanRequest(name, personalId, input) {
   var time = new Date().toISOString();
   var values = books.map(function (book) {
     return [Utilities.getUuid().slice(0, 8), groupId, time, book.title, book.author, name, personalId,
-      cohort, department, note, STATUS_PENDING, '', '', ''];
+      cohort, department, note, STATUS_PENDING, '', '', '', book.bookId];
   });
   var sheet = getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS);
+  fillMissingHeaders(sheet, REQUEST_HEADERS); // tabs made before the "מספר ספר" column
   var range = sheet.getRange(nextFreeRow(sheet, values.length), 1, values.length, REQUEST_HEADERS.length);
   range.setNumberFormat('@'); // text only, so nothing typed is ever run as a formula
   range.setValues(values);
-  return { ok: true, count: values.length };
+  var places = queuePlaces(readAllRequests());
+  var queued = values.filter(function (row) { return row[14]; }).map(function (row) {
+    return { bookId: row[14], title: row[3], queue: places[row[0]] || 0 };
+  });
+  return { ok: true, count: values.length, queued: queued };
 }
 
 /** The person's own requests, newest first. Only what they may see: no admin names. */
 function getRequestsOf(name, personalId) {
   var nameError = checkSameName(identityRows(personalId), name);
   if (nameError) return { ok: false, error: nameError };
+  var places = queuePlaces(readAllRequests());
   return {
     ok: true,
     requests: requestsOfPerson(personalId)
       .sort(function (a, b) { return a.date < b.date ? 1 : -1; })
       .map(function (row) {
         return { requestId: row.requestId, date: row.date, title: row.title, author: row.author,
-          note: row.note, status: row.status, reply: row.reply, updated: row.updated };
+          note: row.note, status: row.status, reply: row.reply, updated: row.updated,
+          bookId: row.bookId, queue: places[row.requestId] || 0 };
       })
   };
 }
@@ -823,8 +880,11 @@ function requestsForAdmin() {
       sheet.getRange(row.rowNumber, 1).setNumberFormat('@').setValue(Utilities.getUuid().slice(0, 8));
     });
   }
-  return readAllRequests().map(function (row) {
+  var rows = readAllRequests();
+  var places = queuePlaces(rows);
+  return rows.map(function (row) {
     delete row.rowNumber;
+    row.queue = places[row.requestId] || 0;
     return row;
   });
 }
@@ -894,7 +954,7 @@ function setUpAdminTabs() {
   getOrCreateSheet(LOANS_SHEET_NAME, LOAN_HEADERS).getRange('A:I').setNumberFormat('@');
   getOrCreateSheet(COPIES_SHEET_NAME, COPIES_HEADERS).getRange('A:C').setNumberFormat('@');
   getOrCreateSheet(ADDED_BOOKS_SHEET_NAME, ADDED_BOOK_HEADERS).getRange('A:I').setNumberFormat('@');
-  getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS).getRange('A:N').setNumberFormat('@');
+  getOrCreateSheet(REQUESTS_SHEET_NAME, REQUEST_HEADERS).getRange('A:O').setNumberFormat('@');
   Logger.log('Done. Add admins to the "' + ADMINS_SHEET_NAME + '" tab.');
 }
 
