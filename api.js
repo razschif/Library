@@ -202,7 +202,7 @@ const demoServer = (() => {
   const settings = { showCovers: false };
   const addedBooks = []; // books added in the control panel
   const loans = [];      // [{loanId, bookId, title, name, personalId, date, dueDate, returnedDate, lentBy}]
-  const copies = new Map(); // bookId -> number of copies (default 1)
+  const copies = new Map(); // bookId -> number of copies set in the panel (else books.json, else 0)
   let lastAddedId = 1000;
   const requests = []; // loan requests, one per book, like the "בקשות השאלה" tab
   const REQUEST_STATUSES = ["ממתינה", "אושרה", "הושאלה", "הוחזרה", "נדחתה", "בוטלה"];
@@ -220,7 +220,11 @@ const demoServer = (() => {
     cleanName(name) === DEMO_ADMIN.name && id === DEMO_ADMIN.id && password === DEMO_ADMIN.password;
   const notAdmin = () => answer({ ok: false, error: "פרטי הכניסה שגויים, או שאין לך הרשאת מנהל." });
   const todayText = () => new Date().toLocaleDateString("en-CA"); // yyyy-mm-dd, local time
-  const copiesOf = (bookId) => (copies.has(String(bookId)) ? copies.get(String(bookId)) : 1);
+  const copiesOf = (bookId) => {
+    if (copies.has(String(bookId))) return copies.get(String(bookId));
+    const book = typeof allBooks !== "undefined" && allBooks.find((b) => String(b.id) === String(bookId));
+    return (book && book.copies) || 0;
+  };
   // The demo doesn't know books.json, so it trusts the title the page shows.
   const titleOf = (bookId) => {
     const book = typeof allBooks !== "undefined" && allBooks.find((b) => String(b.id) === String(bookId));

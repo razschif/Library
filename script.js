@@ -1046,9 +1046,9 @@ function applyAdminLoans(result) {
   renderCopies();
 }
 
-/** The availability of one book, or the default (one copy, none lent) if it's unknown. */
+/** The availability of one book, or the default (no copy, none lent) if it's unknown. */
 function availabilityOf(bookId) {
-  return bookAvailability[bookId] || { copies: 1, onLoan: 0, nextDue: "" };
+  return bookAvailability[bookId] || { copies: 0, onLoan: 0, nextDue: "", waiting: 0 };
 }
 
 /** One <option> per book, by title, showing whether a copy is free. Keeps the chosen book. */

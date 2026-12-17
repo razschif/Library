@@ -105,11 +105,13 @@ var LAST_ADDED_ID_PROPERTY = 'lastAddedBookId'; // remembers ids of deleted book
 var LOANS_SHEET_NAME = 'השאלות';
 var LOAN_HEADERS = ['מזהה', 'מספר ספר', 'שם הספר', 'שם מלא', 'מספר אישי', 'תאריך השאלה', 'להחזיר עד', 'הוחזר בתאריך', 'הושאל על ידי'];
 
-// How many physical copies of each book the library has. A book with no row
-// here has DEFAULT_COPIES copies. 0 = no physical copy (nothing to lend).
+// How many physical copies of each book the library has. A row in this tab
+// (set in the control panel or typed by hand) wins; otherwise the number from
+// books.xlsx (BOOK_COPIES in Books.gs); otherwise DEFAULT_COPIES.
+// 0 = no physical copy (nothing to lend).
 var COPIES_SHEET_NAME = 'עותקים';
 var COPIES_HEADERS = ['מספר ספר', 'שם הספר', 'עותקים'];
-var DEFAULT_COPIES = 1;
+var DEFAULT_COPIES = 0;
 var MAX_COPIES = 99;
 
 // Loan requests, one row per book. People type the books they want (they don't
@@ -553,8 +555,12 @@ function readCopies() {
   return copies;
 }
 
+/** copies: from readCopies(). Then books.xlsx (Books.gs), then DEFAULT_COPIES. */
 function copiesOf(copies, bookId) {
-  return copies.hasOwnProperty(bookId) ? copies[bookId] : DEFAULT_COPIES;
+  if (copies.hasOwnProperty(bookId)) return copies[bookId];
+  // typeof: an older Books.gs, pasted before this list existed, has no BOOK_COPIES.
+  if (typeof BOOK_COPIES !== 'undefined' && BOOK_COPIES.hasOwnProperty(bookId)) return BOOK_COPIES[bookId];
+  return DEFAULT_COPIES;
 }
 
 function getCopiesError(copies) {

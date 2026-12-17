@@ -17,7 +17,9 @@ What it does:
        b. the web link (http/https) written in the Excel file.
      Links to files on someone's own computer (file:///...) are ignored.
   5. Finds an optional cover picture in the covers/ folder (see README).
-  6. Writes books.json and apps-script/Books.gs.
+  6. Reads how many physical copies the library has (column "עותקים";
+     empty = 0, no copy).
+  7. Writes books.json and apps-script/Books.gs.
 """
 
 import json
@@ -56,7 +58,10 @@ COLUMNS = {
     "link":        {"headers": ["עותק דיגיטלי/מיקום הספר", "קישור", "עותק דיגיטלי"], "required": False},
     "cover":       {"headers": ["כריכה", "תמונת כריכה"], "required": False},
     "link_en":     {"headers": ["עותק באנגלית", "קישור באנגלית"], "required": False},
+    "copies":      {"headers": ["עותקים", "מספר עותקים"], "required": False},
 }
+
+MAX_COPIES = 99  # keep the same as Code.gs
 
 # Values in the "approved" column that mean "yes".
 APPROVED_VALUES = {"1", "כן", "v", "✓", "true", "yes"}
@@ -144,6 +149,17 @@ def parse_years(text):
     for letter in re.findall(r"(?<![א-ת])([אבג])['׳]", text):
         years.add(YEAR_LETTERS[letter])
     return sorted(years)
+
+
+def parse_copies(text, title, row_number):
+    """The number of physical copies: a whole number from 0 to MAX_COPIES. Empty = 0."""
+    if not text:
+        return 0
+    if text.isdigit() and int(text) <= MAX_COPIES:
+        return int(text)
+    print(f"Warning (row {row_number}): invalid number of copies '{text}' for '{title}' - "
+          f"0 used. Write a whole number from 0 to {MAX_COPIES}.")
+    return 0
 
 
 def words_of(text):
@@ -322,18 +338,24 @@ def row_to_book(row, columns, row_number):
     link_en = resolve_english_link(get("link_en"), title, row_number)
     if link_en:
         book["link_en"] = link_en
+    book["copies"] = parse_copies(get("copies"), title, row_number)
     return book
 
 
 def write_server_books(books):
     """Write apps-script/Books.gs: the list of valid book ids for the server."""
-    titles = {str(b["id"]): b["title"] for b in sorted(books, key=lambda b: b["id"])}
+    ordered = sorted(books, key=lambda b: b["id"])
+    titles = {str(b["id"]): b["title"] for b in ordered}
+    copies = {str(b["id"]): b["copies"] for b in ordered}
     content = (
         "// Books.gs - CREATED AUTOMATICALLY by convert.py. Do not edit by hand.\n"
         "// The server only accepts choices for the book ids listed here.\n"
         "// After the book list changes: copy this file into the Apps Script project\n"
         "// again and publish a new version (see README).\n\n"
-        "var BOOK_TITLES = " + json.dumps(titles, ensure_ascii=False, indent=2) + ";\n"
+        "var BOOK_TITLES = " + json.dumps(titles, ensure_ascii=False, indent=2) + ";\n\n"
+        "// Physical copies, from the column \"עותקים\" in books.xlsx. A number set in the\n"
+        "// control panel (the sheet tab \"עותקים\") takes the place of this one.\n"
+        "var BOOK_COPIES = " + json.dumps(copies, indent=2) + ";\n"
     )
     SERVER_BOOKS_FILE.parent.mkdir(exist_ok=True)
     SERVER_BOOKS_FILE.write_text(content, encoding="utf-8")
@@ -360,8 +382,9 @@ def main():
 
     with_link = sum(1 for b in books if b["link"])
     with_cover = sum(1 for b in books if b["cover"])
+    with_copies = sum(1 for b in books if b["copies"])
     print(f"Done: {len(books)} books written to {JSON_FILE.name} "
-          f"({with_link} with a link, {with_cover} with a cover).")
+          f"({with_link} with a link, {with_cover} with a cover, {with_copies} with a copy in the library).")
     print(f"Also updated {SERVER_BOOKS_FILE.relative_to(HERE)} - "
           f"copy it to Apps Script if the list of books changed.")
 

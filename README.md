@@ -151,7 +151,8 @@ site can't have a cover or a file in `Books/`. For those, add it to
   number, and the return date (two weeks by default). Quicker: in the tab
   **בחירות**, the **השאלה** button next to a choice fills all of this in.
 - **Return:** click **הוחזר** next to the loan.
-- **Copies:** each book has 1 copy unless you change it. The control panel
+- **Copies:** a book has the number of copies written in the column
+  **עותקים** of `books.xlsx`; an empty cell means 0 (no physical copy). The control panel
   tab **עותקים** lists every book with its number of copies and how many are
   lent: type a new number and click **שמירה**. (The lend form can change it
   too, for the chosen book.) 0 means the library has no physical copy.
@@ -218,8 +219,9 @@ sheet can be edited directly:
   (it's filled in the next time an admin opens the control panel). Dates can
   be written as `2026-12-31` or `31/12/2026`. Use the sheet's own filter
   (Data → Create a filter) to sort or filter it.
-- **עותקים:** the number of copies per book (מספר ספר, שם הספר, עותקים). A book
-  with no row here has 1 copy.
+- **עותקים:** the number of copies per book (מספר ספר, שם הספר, עותקים). A row
+  here wins over the column **עותקים** in `books.xlsx`. A book with neither
+  has 0 copies.
 - **ספרים שנוספו:** the books added on the site. Deleting a row removes the
   book from the site.
 
