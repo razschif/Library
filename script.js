@@ -106,6 +106,7 @@ function showLoadError() {
 /** Re-draw the books whenever a filter or the sort order changes. */
 function setUpControls() {
   $("subject-filter").addEventListener("change", renderBooks);
+  $("copy-filter").addEventListener("change", renderBooks);
   $("sort-select").addEventListener("change", renderBooks);
   getYearCheckboxes().forEach((box) => box.addEventListener("change", renderBooks));
 }
@@ -134,14 +135,29 @@ function getCheckedYears() {
   return [...getYearCheckboxes()].filter((box) => box.checked).map((box) => Number(box.value));
 }
 
-/** Keeps the books that match the chosen subject AND any checked year. */
+/** Keeps the books that match the chosen subject, any checked year, and the copy filter. */
 function filterBooks(books) {
   const subject = $("subject-filter").value;
   const years = getCheckedYears();
   return books.filter((book) =>
     (subject === "all" || book.subject === subject) &&
-    book.years.some((year) => years.includes(year))
+    book.years.some((year) => years.includes(year)) &&
+    matchesCopyFilter(book)
   );
+}
+
+/**
+ * The "עותק בספרייה" menu: all books, books the library has a physical copy of,
+ * or books with a copy free to borrow now. Until the server's numbers arrive,
+ * the copies from books.json are used (and nothing counts as lent).
+ */
+function matchesCopyFilter(book) {
+  const filter = $("copy-filter").value;
+  if (filter === "all") return true;
+  const info = availabilityLoaded && bookAvailability[book.id];
+  const copies = info ? info.copies : book.copies || 0;
+  const onLoan = info ? info.onLoan : 0;
+  return filter === "owned" ? copies > 0 : copies - onLoan > 0;
 }
 
 /** Compares two books by title (Hebrew-aware). */
@@ -303,6 +319,10 @@ function applyAvailability(availability) {
   if (!availability) return;
   bookAvailability = availability;
   availabilityLoaded = true;
+  if ($("copy-filter").value !== "all") {
+    renderBooks(); // which books pass the copy filter may have changed
+    return;
+  }
   for (const card of document.querySelectorAll(".book-card")) {
     fillAvailability(card.querySelector(".book-availability"), card.dataset.bookId);
   }

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-12-20">
+  <link rel="stylesheet" href="style.css?v=2026-12-21">
 </head>
 <body>
 
@@ -54,6 +54,15 @@
           <label class="year-option"><input type="checkbox" value="3" checked> שנה ג'</label>
         </div>
       </fieldset>
+
+      <label class="control">
+        <span class="control-label">עותק בספרייה</span>
+        <select id="copy-filter">
+          <option value="all">כל הספרים</option>
+          <option value="owned">יש עותק בספרייה</option>
+          <option value="free">פנוי להשאלה עכשיו</option>
+        </select>
+      </label>
 
       <label class="control">
         <span class="control-label">מיון</span>
@@ -540,9 +549,9 @@
   </dialog>
 
   <!-- api.js and common.js must load first: script.js uses their functions -->
-  <script src="api.js?v=2026-12-20"></script>
-  <script src="common.js?v=2026-12-20"></script>
-  <script src="script.js?v=2026-12-20"></script>
+  <script src="api.js?v=2026-12-21"></script>
+  <script src="common.js?v=2026-12-21"></script>
+  <script src="script.js?v=2026-12-21"></script>
   <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
        so browsers load the new files instead of old saved copies. -->
 </body>

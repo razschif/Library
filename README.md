@@ -167,7 +167,9 @@ message shows it.
 
 Everyone sees on each card whether the book is **זמין להשאלה** or **מושאל
 כרגע**, with the date it's due back and how many people wait for it, but
-never who has it. A card that is out has a link **להצטרפות לתור**. In "הבחירות שלי",
+never who has it. A card that is out has a link **להצטרפות לתור**. The menu
+**עותק בספרייה** at the top of the site shows all books, only the books the
+library has a physical copy of, or only the books with a copy free to borrow now. In "הבחירות שלי",
 people also see the books lent to them and when to return them.
 
 **Loan requests (any book, typed in).** The page **בקשת השאלה**
