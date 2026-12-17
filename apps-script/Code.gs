@@ -112,10 +112,11 @@ var COPIES_HEADERS = ['מספר ספר', 'שם הספר', 'עותקים'];
 var DEFAULT_COPIES = 1;
 var MAX_COPIES = 99;
 
-// Loan requests: people type the books they want; they don't have to be on the site.
-// A request can also name a book from the list by its id (column "מספר ספר"): then
-// it's a place in that book's waiting line. One row per book. A row's status moves from "ממתינה" on; admins change it in the
-// control panel or by typing one of REQUEST_STATUSES in the sheet.
+// Loan requests, one row per book. People type the books they want (they don't
+// have to be on the site), or ask for a book from the list by its id (column
+// "מספר ספר"): that is a place in the book's waiting line. A row's status moves
+// from "ממתינה" on; admins change it in the control panel or by typing one of
+// REQUEST_STATUSES in the sheet.
 var REQUESTS_SHEET_NAME = 'בקשות השאלה';
 var REQUEST_HEADERS = ['מזהה', 'מספר בקשה', 'זמן', 'שם הספר', 'מחבר', 'שם מלא', 'מספר אישי', 'מחזור', 'מחלקה',
   'הערה', 'סטטוס', 'תשובת הספרייה', 'עודכן בתאריך', 'עודכן על ידי', 'מספר ספר'];
@@ -691,7 +692,7 @@ function setCopies(bookId, count) {
 }
 
 // ---------------------------------------------------------------------------
-// Loan requests (books typed by the person, not from the list)
+// Loan requests (books typed by the person, or from the list) and waiting lines
 // ---------------------------------------------------------------------------
 
 /** Reads every request row. Rows with no title or name (half-typed in the sheet) are skipped. */
