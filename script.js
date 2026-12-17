@@ -778,6 +778,7 @@ function setUpAdminDialog() {
     tab.addEventListener("click", () => showAdminTab(tab.dataset.tab));
   }
   setUpLending();
+  setUpCopies();
   setUpAddBook();
   $("requests-search").addEventListener("input", renderRequests);
   $("requests-filter").addEventListener("change", renderRequests);
@@ -1042,6 +1043,7 @@ function applyAdminLoans(result) {
   }
   fillLendBookOptions();
   renderLoans();
+  renderCopies();
 }
 
 /** The availability of one book, or the default (one copy, none lent) if it's unknown. */
@@ -1168,6 +1170,96 @@ async function handleSaveCopies() {
   }
   applyAdminLoans(result);
   $("lend-status").textContent = "מספר העותקים עודכן.";
+}
+
+// ---------------------------------------------------------------------------
+// Control panel: how many copies of each book the library has
+// ---------------------------------------------------------------------------
+
+function setUpCopies() {
+  $("copies-search").addEventListener("input", renderCopies);
+}
+
+/** One row per book: its title, how many are lent, and its number of copies to change. */
+function renderCopies() {
+  const search = $("copies-search").value.trim().toLowerCase();
+  const books = [...allBooks].sort(compareByName);
+  const total = books.reduce((sum, book) => sum + availabilityOf(book.id).copies, 0);
+  const none = books.filter((book) => availabilityOf(book.id).copies === 0).length;
+  $("copies-summary").textContent = `${total} עותקים של ${books.length} ספרים` +
+    (none ? `. ל-${none === 1 ? "ספר אחד" : `${none} ספרים`} אין עותק בספרייה.` : ".");
+  const shown = books.filter((book) => !search || book.title.toLowerCase().includes(search));
+  $("copies-list").replaceChildren(...shown.map(createCopiesItem));
+  $("copies-empty").hidden = shown.length > 0;
+}
+
+function createCopiesItem(book) {
+  const info = availabilityOf(book.id);
+  const item = document.createElement("li");
+  item.className = "copies-item";
+  item.dataset.bookId = book.id;
+
+  const text = document.createElement("div");
+  const title = document.createElement("strong");
+  title.dir = "auto";
+  title.textContent = book.title;
+  const lent = document.createElement("p");
+  lent.className = "loan-line loan-dates";
+  lent.textContent = info.copies === 0 ? "אין עותק בספרייה"
+    : info.onLoan ? `${info.onLoan} מושאלים, ${Math.max(0, info.copies - info.onLoan)} פנויים` : "אף עותק לא מושאל";
+  text.append(title, lent);
+
+  const form = document.createElement("form");
+  form.className = "copies-form";
+  form.noValidate = true;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.max = "99";
+  input.step = "1";
+  input.inputMode = "numeric";
+  input.value = info.copies;
+  input.setAttribute("aria-label", `מספר העותקים של ${book.title}`);
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "btn btn-secondary btn-small";
+  save.textContent = "שמירה";
+  save.setAttribute("aria-label", `שמירת מספר העותקים של ${book.title}`);
+  form.append(input, save);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    handleCopiesChange(book, input, save);
+  });
+  item.append(text, form);
+  return item;
+}
+
+async function handleCopiesChange(book, input, button) {
+  if (!adminIdentity) return;
+  showFormError($("copies-error"), "");
+  $("copies-status").textContent = "";
+  const copies = Number(input.value);
+  if (input.value === "" || !Number.isInteger(copies) || copies < 0 || copies > 99) {
+    showFormError($("copies-error"), "מספר העותקים צריך להיות מספר שלם בין 0 ל-99.");
+    input.focus();
+    return;
+  }
+  const onLoan = availabilityOf(book.id).onLoan;
+  if (copies < onLoan && !confirm(`${onLoan} עותקים של "${book.title}" מושאלים כרגע, יותר מ-${copies}. לשמור בכל זאת?`)) {
+    return;
+  }
+  setBusy(button, true, "שומר…");
+  const result = await adminSetCopies(adminIdentity.name, adminIdentity.id, adminIdentity.password, book.id, copies);
+  setBusy(button, false);
+  if (!result.ok) {
+    showFormError($("copies-error"), result.error || "אירעה שגיאה. נסו שוב.");
+    return;
+  }
+  applyAdminLoans(result); // draws the list again
+  $("copies-status").textContent = `מספר העותקים של "${book.title}" עודכן ל-${copies}.`;
+  // Keep the keyboard on the same book after the list is drawn again.
+  const row = $("copies-list").querySelector(`[data-book-id="${book.id}"] input`);
+  if (row) row.focus();
 }
 
 function isOverdue(loan, today) {
@@ -1349,6 +1441,7 @@ async function handleAddBook(event) {
   renderBooks();
   renderAddedBooks();
   fillLendBookOptions();
+  renderCopies();
   resetAddBookForm();
   $("add-book-status").textContent = `"${result.book.title}" נוסף לאתר.`;
   $("add-title").focus();
@@ -1390,6 +1483,7 @@ async function handleRemoveBook(book, button) {
   renderBooks();
   renderAddedBooks();
   fillLendBookOptions();
+  renderCopies();
   renderAdminChoices();
 }
 

@@ -505,6 +505,27 @@ select {
 
 .admin-choices { max-height: 45vh; overflow-y: auto; }
 
+/* The "עותקים" tab: one row per book with its number of copies */
+.copies-list { list-style: none; margin: 0 0 14px; padding: 0; max-height: 50vh; overflow-y: auto; }
+.copies-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.copies-item:last-child { border-bottom: 0; }
+.copies-form { display: flex; gap: 8px; flex-shrink: 0; }
+.copies-form input {
+  width: 4.5em;
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
 .admin-group { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .admin-group:last-child { border-bottom: 0; }
 .admin-group h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }

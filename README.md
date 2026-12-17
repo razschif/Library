@@ -151,9 +151,10 @@ site can't have a cover or a file in `Books/`. For those, add it to
   number, and the return date (two weeks by default). Quicker: in the tab
   **בחירות**, the **השאלה** button next to a choice fills all of this in.
 - **Return:** click **הוחזר** next to the loan.
-- **Copies:** each book has 1 copy unless you change it. When you choose a
-  book, the form shows how many copies are free, and you can change the
-  number of copies there. 0 means the library has no physical copy.
+- **Copies:** each book has 1 copy unless you change it. The control panel
+  tab **עותקים** lists every book with its number of copies and how many are
+  lent: type a new number and click **שמירה**. (The lend form can change it
+  too, for the chosen book.) 0 means the library has no physical copy.
 - **The list:** shows the books that are out now, with the ones due first on
   top and late ones in red. The menu switches to late loans only, returned
   books, or everything. You can search by name, personal number or book.

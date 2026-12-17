@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Secular+One&display=swap">
 
-  <link rel="stylesheet" href="style.css?v=2026-12-18">
+  <link rel="stylesheet" href="style.css?v=2026-12-19">
 </head>
 <body>
 
@@ -327,6 +327,7 @@
           <button type="button" class="admin-tab" data-tab="choices" aria-pressed="true">בחירות</button>
           <button type="button" class="admin-tab" data-tab="requests" aria-pressed="false">בקשות <span class="tab-badge" id="requests-badge" hidden></span></button>
           <button type="button" class="admin-tab" data-tab="loans" aria-pressed="false">השאלות</button>
+          <button type="button" class="admin-tab" data-tab="copies" aria-pressed="false">עותקים</button>
           <button type="button" class="admin-tab" data-tab="books" aria-pressed="false">הוספת ספרים</button>
           <button type="button" class="admin-tab" data-tab="settings" aria-pressed="false">הגדרות</button>
         </div>
@@ -377,6 +378,23 @@
         <ul id="requests-list" class="requests-list"></ul>
         <p id="requests-empty" class="hint" hidden></p>
         <p class="hint small">הבקשות נשמרות בגיליון, בלשונית "בקשות השאלה" (שורה לכל ספר). אפשר לשנות שם את הסטטוס ואת תשובת הספרייה גם ידנית. המבקשים רואים את הסטטוס ואת התשובה בעמוד "בקשת השאלה".</p>
+      </section>
+
+      <!-- Tab: how many copies of each book the library has -->
+      <section class="admin-section" data-tab-panel="copies" aria-labelledby="copies-heading" hidden>
+        <h3 id="copies-heading" class="admin-section-title">עותקים בספרייה</h3>
+        <p id="copies-summary" class="hint"></p>
+        <div class="admin-tools">
+          <label class="control">
+            <span class="control-label">חיפוש</span>
+            <input type="search" id="copies-search" placeholder="שם הספר">
+          </label>
+        </div>
+        <ul id="copies-list" class="copies-list"></ul>
+        <p id="copies-empty" class="hint" hidden>לא נמצאו ספרים שמתאימים לחיפוש.</p>
+        <p class="form-error" id="copies-error" role="alert" hidden></p>
+        <p class="visually-hidden" id="copies-status" aria-live="polite"></p>
+        <p class="hint small">0 עותקים = לספרייה אין עותק פיזי של הספר. המספרים נשמרים בגיליון, בלשונית "עותקים", ואפשר לשנות אותם שם גם ידנית.</p>
       </section>
 
       <!-- Tab: lending physical copies -->
@@ -522,9 +540,9 @@
   </dialog>
 
   <!-- api.js and common.js must load first: script.js uses their functions -->
-  <script src="api.js?v=2026-12-18"></script>
-  <script src="common.js?v=2026-12-18"></script>
-  <script src="script.js?v=2026-12-18"></script>
+  <script src="api.js?v=2026-12-19"></script>
+  <script src="common.js?v=2026-12-19"></script>
+  <script src="script.js?v=2026-12-19"></script>
   <!-- When you change style.css, api.js or script.js, change the ?v= date above too,
        so browsers load the new files instead of old saved copies. -->
 </body>
